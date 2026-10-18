@@ -1,0 +1,14 @@
+[Unit]
+Description=DLP concurrent Wi-Fi hotspot
+Wants=NetworkManager.service
+After=NetworkManager.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /usr/local/lib/dlp-hotspot.py
+Restart=on-failure
+RestartSec=10
+TimeoutStopSec=35
+
+[Install]
+WantedBy=multi-user.target

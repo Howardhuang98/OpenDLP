@@ -1,5 +1,42 @@
 # Raspberry Pi hat for Elegoo Mars 4 DLP board 
 
+## 中文使用入口
+
+本项目包含硬件设计、树莓派 DLP 驱动、网页曝光控制台和无线热点配置。日常操作从使用说明书开始；下方保留原项目的硬件介绍与装配说明。
+
+| 需求 | 文件 |
+| --- | --- |
+| 使用网页控制台、上传图案、设置曝光 | [中文使用说明书](docs/web-control.md) |
+| 同时连接 Wi-Fi 与开启 DLP-Control 热点 | [无线连接说明](docs/concurrent-wifi.md) |
+| 安装系统依赖和启用 I²C/SPI | [原项目系统配置说明](docs/software-setup.md) |
+| 部署程序、安装开机服务和更新软件 | [部署说明](deploy/README.md) |
+| 了解各个脚本用途、运行模拟测试 | [软件目录说明](src/README.md) |
+| 了解 DLP 启动检测和超时处理 | [启动流程说明](docs/startup.md) |
+| 查看电路板设计 | [PCB 说明](PCB/README.md) |
+| 查看外壳与装配 | [外壳说明](enclosure/README.md) |
+
+### 项目目录
+
+```text
+.
+├── docs/                 使用说明、无线配置和系统配置文档
+├── src/                  网页控制台、曝光程序、测试与底层驱动
+│   ├── UV_projector/     DLPC1438 / FPGA 通信及图像转换
+│   └── network/          并发热点程序、服务及安装/撤销脚本
+├── deploy/               网页服务配置与部署说明
+├── PCB/                  KiCad 工程、电路图 PDF 和元件模型
+├── enclosure/            FreeCAD 工程及 STEP 外壳模型
+├── media/                项目照片、装配图片和示例投影图案
+├── README.md             项目入口
+└── LICENSE               原项目许可证
+```
+
+当前部署的网页入口为 `http://192.168.3.100:8080/`；连接无密码热点 **DLP-Control** 后使用 `http://192.168.50.1:8080/`。地址和服务维护方法见上方文档。
+
+仓库中的 `src/` 对应树莓派上的 `/home/hao/dlp-test/`，两者不是同一目录结构。移动本地文档或服务模板不会自动修改树莓派正在运行的程序。运行产生的 `control_data/` 不属于源文件。
+
+## Original project documentation
+
 A hat for the raspberry pi that allows a resin 3D printer's **UV light** projector to be controlled. Note that this is (in direct form) only suitable for the projector in the Mars 4 DLP. If you have other boards check out the repository for the [Anycubic Photon Ultra](https://github.com/openMLA/photon-ultra-controller), or get in touch for modifications needed. 
 
 ![banner image showing custom image being displayed on the UV projector](media/banner_image.jpg)
@@ -72,7 +109,7 @@ Assembly of the board is pretty straightforward. For completeness, here are the 
 4. Attach the custom PCB to the raspberry pi zero header.
 5. Plug in the 2 pico-claps connectors that were connected to the original elegoo mainboard
 6. Plug in the original elegoo power supply to the barrel jack on the custom PCB.
-7. Follow the more detailed [software setup](software-setup.md) to get the Pi up and running. 
+7. Follow the more detailed [software setup](docs/software-setup.md) to get the Pi up and running.
 8. [optional] if you want to use the projector inside the original enclosure, you can check out the instructions in [the enclosure directory](./enclosure/README.md)
 
 ### ✅ Future plans

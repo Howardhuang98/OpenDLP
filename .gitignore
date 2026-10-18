@@ -43,3 +43,6 @@ fp-info-cache
 # Python
 */__pycache__/
 *.pyc
+
+# Runtime exposure data (generated beside web_control.py)
+control_data/

@@ -1,0 +1,14 @@
+[Unit]
+Description=DLP web exposure console
+After=network.target
+
+[Service]
+WorkingDirectory=%h/dlp-test
+ExecStart=/usr/bin/python3 -u %h/dlp-test/web_control.py
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=20
+KillMode=mixed
+
+[Install]
+WantedBy=default.target

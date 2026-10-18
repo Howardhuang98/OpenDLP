@@ -3,6 +3,7 @@ import RPi.GPIO as GPIO
 import time
 import enum
 import math
+import errno
 import numpy as np
 
 from UV_projector.img_convert import image_to_arr
@@ -30,66 +31,81 @@ class DLPC1438:
 
     addr = 0x1B  # i2c address
 
-    def __init__(self, i2c_bus, spi_bus):
-        """
-        Checks if the DCLP1438 is running and ready for i2c communication, and if not, will 
-        start the DLPC1438 with the PROJ_ON gpio signal.
-        """
-        print("Intialising the DLPC1438...")
+    def __init__(self, i2c_bus, spi_bus, startup_timeout=15.0, mode_timeout=5.0):
+        """Reuse a responsive controller, otherwise perform a bounded cold start.
 
-        # Configure the pins
-        GPIO.setup(self.PROJ_ON, GPIO.OUT)  
+        Readiness is polled with monotonic deadlines. The caller owns the bus,
+        SPI interface and final GPIO cleanup, including after constructor failure.
+        """
+        for name, value in [('startup_timeout', startup_timeout), ('mode_timeout', mode_timeout)]:
+            if not math.isfinite(value) or value <= 0:
+                raise ValueError(f'{name} must be finite and greater than zero')
+        self.i2c = i2c_bus
+        self.spi = spi_bus
+        self.mode_timeout = mode_timeout
+        print('Initialising the DLPC1438...')
+
         GPIO.setup(self.SYS_RDY, GPIO.IN)  
         GPIO.setup(self.HOST_IRQ, GPIO.IN)  
         GPIO.setup(self.SPI_RDY, GPIO.IN)  
         GPIO.setup(self.PRINT_ACTIVE, GPIO.IN)  
 
-        self.i2c = i2c_bus
-        self.spi = spi_bus
+        try:
+            buffer = self.__read_active_buffer()
+        except OSError as error:
+            # A permission error is not a controller that needs time to boot.
+            if error.errno in (errno.EACCES, errno.EPERM):
+                raise
+            buffer = None
 
+        if buffer is not None:
+            GPIO.setup(self.PROJ_ON, GPIO.OUT, initial=GPIO.HIGH)
+            self.SPI_BUFFER_INDEX = buffer
+            print('DLPC1438 already responsive; reusing it without reset.')
+        else:
+            print('Waiting for valid I2C buffer register...')
+            try:
+                # Preserve the board's power sequence only when unresponsive.
+                GPIO.setup(self.PROJ_ON, GPIO.OUT, initial=GPIO.LOW)
+                time.sleep(1.0)
+                GPIO.output(self.PROJ_ON, GPIO.HIGH)
+                self.__wait_until('valid I2C buffer register',
+                                  self.__startup_ready, startup_timeout)
+            except BaseException:
+                GPIO.output(self.PROJ_ON, GPIO.LOW)
+                raise
+        print(f'Active buffer index at startup: {self.SPI_BUFFER_INDEX}')
 
-        ## TODO: avoid this line below, which forces a full restart of the DLPC1438
-        # I think it interferes with how the Anhua board is designed...
-        GPIO.output(self.PROJ_ON, GPIO.LOW)    
-        time.sleep(1)
-            
-        # there are 2 options (see figure 9.1 of DLPC1438 datasheet):
-        # [1] host_IRQ is low, and the DLPC1438 has not started yet
-        # [2] host IRQ is low, but the DLCP1438 is already active and running
+    def __read_active_buffer(self):
+        data = self.__i2c_read(0xC6, 1)
+        if len(data) != 1 or data[0] not in (0, 1):
+            raise OSError(f'Invalid active buffer register response: {data!r}')
+        return data[0]
 
-        try:  # we try to communicate over I2C. This will trow I/O error if DLPC1438 is not active yet
-            i2c_bus.read_byte(self.addr)  # check if i2c is already active. Then we are in [2]
-            warnings.warn("DLPC1438 is already powered on when script initialised. No startup action needed.")
+    def __startup_ready(self):
+        # HOST_IRQ may already be LOW after boot; a valid register response
+        # is authoritative even if the brief ready indication was missed.
+        self.SPI_BUFFER_INDEX = self.__read_active_buffer()
+        return True
 
-            # check the current active buffer
-            self.SPI_BUFFER_INDEX = self.__i2c_read(0xC6,1)[0]
-            print(f"Active buffer index at startup: {self.SPI_BUFFER_INDEX}")
-
-            return
-        except IOError:  # DCLP1438 seems to still be turned off (case [1]). Let's start it
-            print("Setting PROJ_ON high to start DLPC1438 startup sequence... ")
-
-            # send the PROJ_ON signal and wait for the HOST_IRQ signal to go high, signalling the DLPC1438
-            # is ready to go
-            GPIO.output(self.PROJ_ON, GPIO.HIGH)
-            ref_time = time.time()
-            while not GPIO.input(self.HOST_IRQ):
-                time.sleep(0.01)
-
-            print(f"DLPC1438 is signalling it is ready for use, {time.time()-ref_time} seconds after PROJ_ON went high.")
-
-            # now we need to wait for I2C communication to be ready
-            time.sleep(1)  # TODO: make this more robust
-
-            # keep looping as long as we cannot find the DLPC1438 on the i2c bus
-            while i2c_bus.read_byte(self.addr) == 0:  
-                time.sleep(1)
-
-            # check the current active buffer
-            self.SPI_BUFFER_INDEX = self.__i2c_read(0xC6,1)[0]
-            print(f"Active buffer index at startup: {self.SPI_BUFFER_INDEX}")
-
-            return
+    def __wait_until(self, description, predicate, timeout):
+        deadline = time.monotonic() + timeout
+        last_error = None
+        while True:
+            try:
+                if predicate():
+                    return
+            except OSError as error:
+                if error.errno in (errno.EACCES, errno.EPERM):
+                    raise
+                last_error = error
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                detail = f'; last I2C error: {last_error}' if last_error else ''
+                raise TimeoutError(f'DLPC1438 timed out after {timeout:g}s waiting for '
+                                   f'{description}; HOST_IRQ={GPIO.input(self.HOST_IRQ)}, '
+                                   f'SYS_RDY={GPIO.input(self.SYS_RDY)}{detail}') from last_error
+            time.sleep(min(0.05, remaining))
         
     def __i2c_read(self, register, length):
         """Read I2C information from DCLP1438 at given register, expecting a certain number of bytes
@@ -117,16 +133,15 @@ class DLPC1438:
 
             self.__i2c_write(0x05, [new_mode])  # send the new mode setting
 
-            time.sleep(0.4)  # need some time to switch between modes
+            def ready():
+                mode = self.__i2c_read(0x06, 1)
+                return (mode == [new_mode.value] and
+                        (new_mode != Mode.EXTERNALPRINT or bool(GPIO.input(self.SYS_RDY))))
 
-            # check that the mode switch was successful
-            queried_mode = self.__i2c_read(0x06,1)[0]
-            assert queried_mode == new_mode.value, f"Was unable to switch the DLPC 1438 to MODE:{new_mode}"
-
-            # if we switched to EXTERNAL_PRINT mode, we will want to wait for 
-            # SYS_READY to go high before doing anything else.
-            if queried_mode == Mode.EXTERNALPRINT:
-                self.__await_SYS_RDY()
+            description = f'mode {new_mode.name}'
+            if new_mode == Mode.EXTERNALPRINT:
+                description += ' and SYS_RDY high'
+            self.__wait_until(description, ready, self.mode_timeout)
 
         else:
             raise Exception("Invalid DLPC1438 mode provided. Use the Enum 'Mode', rather than the hex value.")
@@ -172,12 +187,6 @@ class DLPC1438:
         # see DLPC1438 programming guide for interpetation of these bytes. For now just using values of Elegoo board.
         self.__i2c_write(0xC8, [0x03, 0x16, 0x11, 0x06, 0x01])  
         print(f"Actuator orientation settings: {[hex(val) for val in self.__i2c_read(0xC9,5)]}")
-
-
-    def  __await_SYS_RDY(self):
-        while not GPIO.input(self.SYS_RDY):
-            time.sleep(0.3)
-            print("waiting for SYS_RDY")
 
 
     def expose_pattern(self, exposed_frames, dark_frames=5):

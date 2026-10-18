@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DLP 曝光控制台</title>
+<style>
+:root{color-scheme:dark;font-family:system-ui,sans-serif;background:#10151e;color:#edf2fa}*{box-sizing:border-box}body{max-width:1100px;margin:auto;padding:28px}header{display:flex;justify-content:space-between;align-items:center;margin-bottom:24px}h1{font-size:28px;margin:0}small,.hint{color:#a3afc0}main{display:grid;grid-template-columns:340px 1fr;gap:22px}section{background:#1a2331;border:1px solid #303d50;border-radius:16px;padding:24px}label{display:block;margin:20px 0 8px}input,select,button{font:inherit;border-radius:8px;padding:12px;width:100%;border:1px solid #43516a;background:#101824;color:inherit}button{cursor:pointer;margin-top:14px;font-weight:650}button:disabled{opacity:.45;cursor:default}.start{background:#5269ef;border:0}.stop{background:#9c3343;border:0}.badge{border-radius:20px;background:#27364b;padding:8px 18px}img{width:100%;aspect-ratio:16/9;object-fit:contain;background:black;border:1px solid #43516a}pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:260px;overflow:auto;font-size:12px;color:#aebdd2}#error{color:#ffacac;min-height:24px}.hint{font-size:13px;line-height:1.7}#elapsed{font-variant-numeric:tabular-nums}@media(max-width:750px){main{grid-template-columns:1fr}body{padding:16px}header{gap:12px}h1{font-size:23px}}
+</style>
+<header><div><h1>DLP 曝光控制台</h1><small>Elegoo Mars 4 DLP · Raspberry Pi</small></div><span class="badge" id="state">连接中</span></header>
+<main><section><label for="source">投影图案</label><select id="source"><option value="test">棋盘格＋中心十字</option><option value="upload">上传图片</option></select>
+<input id="file" type="file" accept="image/png,image/jpeg,image/bmp" hidden>
+<p class="hint">画布 2560 × 1440。上传图像转为灰度，原尺寸居中；白色曝光，黑色不曝光。</p>
+<label for="seconds">曝光时间（秒）</label><input id="seconds" type="number" min="0.1" max="120" step="0.1" value="10">
+<label for="pwm">LED PWM（0–1023）</label><input id="pwm" type="number" min="0" max="1023" value="100"><p class="hint">默认 100，约 9.8%。PWM 比例不等于校准后的光功率。</p>
+<button id="preview">更新预览</button><label><input id="covered" type="checkbox" style="width:auto"> 已关闭 UV 遮光罩，准备曝光</label><button id="start" class="start" disabled>开始曝光</button><button id="stop" class="stop" disabled>停止曝光</button><p id="error"></p></section>
+<section><h2 style="margin-top:0">图案预览</h2><img id="image" alt="待投影图案"><p id="elapsed" class="hint">待机 · 曝光结束后自动关闭并返回待机</p><details><summary>运行日志</summary><pre id="log"></pre></details></section></main>
+<script>
+const token='__TOKEN__',el=id=>document.getElementById(id);let busy=false,connected=false,previewURL;
+function buttons(){el('start').disabled=busy||!connected||!el('covered').checked;el('stop').disabled=!busy;for(const id of ['source','file','seconds','pwm','preview'])el(id).disabled=busy}
+async function data(){let image=null;if(el('source').value==='upload'){const f=el('file').files[0];if(!f)throw Error('请先选择图片');if(f.size>8000000)throw Error('图片文件不得超过 8 MB');image=await new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(r.result.split(',')[1]);r.onerror=reject;r.readAsDataURL(f)})}return{image,seconds:Number(el('seconds').value),pwm:Number(el('pwm').value)}}
+async function post(path,payload){const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json','X-Control-Token':token},body:JSON.stringify(payload)});if(!r.ok)throw Error((await r.json()).error);return r}
+async function preview(){const r=await post('/api/preview',await data());if(previewURL)URL.revokeObjectURL(previewURL);previewURL=URL.createObjectURL(await r.blob());el('image').src=previewURL}
+async function run(fn){el('error').textContent='';try{await fn()}catch(e){el('error').textContent=e.message}}
+el('source').onchange=()=>{el('file').hidden=el('source').value!=='upload';if(el('source').value==='test')run(preview)};
+el('file').onchange=()=>run(preview);el('preview').onclick=()=>run(preview);el('covered').onchange=buttons;
+el('start').onclick=()=>run(async()=>{busy=true;buttons();try{await post('/api/start',await data())}finally{await poll()}});
+el('stop').onclick=()=>run(async()=>{await post('/api/stop',{});await poll()});
+async function poll(){try{const r=await fetch('/api/status');if(!r.ok)throw Error();const s=await r.json();connected=true;busy=s.active;el('state').textContent=s.phase;el('elapsed').textContent=s.active?`任务已运行 ${s.elapsed} 秒 · 设定曝光 ${s.seconds} 秒（含初始化时间）`:'曝光结束后自动关闭并返回待机';el('log').textContent=s.log}catch(e){connected=false;el('state').textContent='连接中断'}buttons()}
+run(preview);poll();setInterval(poll,1000);
+</script></html>
