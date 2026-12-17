@@ -25,7 +25,7 @@ dmd = DLPC1438(bus, spi, startup_timeout=15.0, mode_timeout=5.0)
 在 `src/` 中运行：
 
 ```bash
-python3 -m unittest -v test_controller_startup.py test_exposure_worker.py
+python3 -m unittest -v test_controller_startup.py test_exposure_worker.py test_web_diagnostic.py
 ```
 
 测试模拟 GPIO、I²C 和时钟，不操作光源，覆盖热启动、冷启动、通信重试、非法响应、权限错误、就绪超时、模式切换及工作进程清理。真实设备可另行验证初始化与待机；光输出需通过曝光任务验证。
@@ -42,3 +42,7 @@ systemctl --user start dlp-control.service
 ```
 
 诊断应在没有曝光任务时运行。脚本检查初始化、重复构造时复用控制器及待机，最后拉低 `PROJ_ON` 并释放接口。它不能验证实际光输出。旧驱动备份为 `/home/hao/dlp-test/backups/startup-20261018/controller.py`。
+
+也可直接在网页点击“运行自检（不曝光）”，无需手动停止服务。服务通过独立诊断进程执行检查，并与曝光任务互斥；停止按钮也可结束诊断。命令行支持 `python3 check_startup.py --result /tmp/dlp-diagnostic.json` 输出结构化结果，包含检查时间、各阶段结果、启动耗时和错误。手动运行时仍应停止网页服务，避免争用硬件。
+
+2026-10-18：新增网页自检后，18 项自动测试通过，覆盖任务互斥、停止、异常结果及请求令牌验证。通过网页完成实机自检：冷启动 4.252 秒，I²C、复用、待机及关闭通过；SPI 接口成功打开，未测试图像传输或光输出。

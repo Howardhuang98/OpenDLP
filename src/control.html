@@ -11,10 +11,10 @@
 <label for="seconds">曝光时间（秒）</label><input id="seconds" type="number" min="0.1" max="120" step="0.1" value="10">
 <label for="pwm">LED PWM（0–1023）</label><input id="pwm" type="number" min="0" max="1023" value="100"><p class="hint">默认 100，约 9.8%。PWM 比例不等于校准后的光功率。</p>
 <button id="preview">更新预览</button><label><input id="covered" type="checkbox" style="width:auto"> 已关闭 UV 遮光罩，准备曝光</label><button id="start" class="start" disabled>开始曝光</button><button id="stop" class="stop" disabled>停止曝光</button><p id="error"></p></section>
-<section><h2 style="margin-top:0">图案预览</h2><img id="image" alt="待投影图案"><p id="elapsed" class="hint">待机 · 曝光结束后自动关闭并返回待机</p><details><summary>运行日志</summary><pre id="log"></pre></details></section></main>
+<section><h2 style="margin-top:0">设备自检</h2><p id="service" class="hint">服务连接中</p><button id="diagnose">运行自检（不曝光）</button><p class="hint">检测启动、通信、复用和待机，结束后关闭投影控制器。SPI 仅检测接口打开；不验证光输出。</p><p id="hardware" class="hint">硬件未检测</p><pre id="checks"></pre><h2>图案预览</h2><img id="image" alt="待投影图案"><p id="elapsed" class="hint">待机 · 曝光结束后自动关闭并返回待机</p><details><summary>运行日志</summary><pre id="log"></pre></details></section></main>
 <script>
 const token='__TOKEN__',el=id=>document.getElementById(id);let busy=false,connected=false,previewURL;
-function buttons(){el('start').disabled=busy||!connected||!el('covered').checked;el('stop').disabled=!busy;for(const id of ['source','file','seconds','pwm','preview'])el(id).disabled=busy}
+function buttons(){el('start').disabled=busy||!connected||!el('covered').checked;el('stop').disabled=!busy;el('diagnose').disabled=busy||!connected;for(const id of ['source','file','seconds','pwm','preview'])el(id).disabled=busy}
 async function data(){let image=null;if(el('source').value==='upload'){const f=el('file').files[0];if(!f)throw Error('请先选择图片');if(f.size>8000000)throw Error('图片文件不得超过 8 MB');image=await new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(r.result.split(',')[1]);r.onerror=reject;r.readAsDataURL(f)})}return{image,seconds:Number(el('seconds').value),pwm:Number(el('pwm').value)}}
 async function post(path,payload){const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json','X-Control-Token':token},body:JSON.stringify(payload)});if(!r.ok)throw Error((await r.json()).error);return r}
 async function preview(){const r=await post('/api/preview',await data());if(previewURL)URL.revokeObjectURL(previewURL);previewURL=URL.createObjectURL(await r.blob());el('image').src=previewURL}
@@ -22,7 +22,8 @@ async function run(fn){el('error').textContent='';try{await fn()}catch(e){el('er
 el('source').onchange=()=>{el('file').hidden=el('source').value!=='upload';if(el('source').value==='test')run(preview)};
 el('file').onchange=()=>run(preview);el('preview').onclick=()=>run(preview);el('covered').onchange=buttons;
 el('start').onclick=()=>run(async()=>{busy=true;buttons();try{await post('/api/start',await data())}finally{await poll()}});
+el('diagnose').onclick=()=>run(async()=>{busy=true;buttons();try{await post('/api/diagnose',{})}finally{await poll()}});
 el('stop').onclick=()=>run(async()=>{await post('/api/stop',{});await poll()});
-async function poll(){try{const r=await fetch('/api/status');if(!r.ok)throw Error();const s=await r.json();connected=true;busy=s.active;el('state').textContent=s.phase;el('elapsed').textContent=s.active?`任务已运行 ${s.elapsed} 秒 · 设定曝光 ${s.seconds} 秒（含初始化时间）`:'曝光结束后自动关闭并返回待机';el('log').textContent=s.log}catch(e){connected=false;el('state').textContent='连接中断'}buttons()}
+async function poll(){try{const r=await fetch('/api/status');if(!r.ok)throw Error();const s=await r.json();connected=true;busy=s.active;el('state').textContent=s.phase;el('service').textContent='服务在线';const h=s.hardware;el('hardware').textContent=s.active?(s.task_kind==='diagnostic'?'硬件自检中…':'曝光任务进行中'):h?((h.ok?'最近自检通过（检测后已关闭，非实时就绪）':'硬件自检失败')+(h.checked_at?' · '+new Date(h.checked_at).toLocaleString():'')):'硬件未检测';el('checks').textContent=h?[h.startup_seconds!=null?'启动耗时：'+h.startup_seconds+' 秒':'',...Object.entries(h.checks||{}).map(([k,v])=>k+'：'+v),h.error||''].filter(Boolean).join('\n'):'';el('elapsed').textContent=s.task_kind==='diagnostic'?(s.active?'自检已运行 '+s.elapsed+' 秒':'自检结束，投影控制器已关闭'):s.active?`任务已运行 ${s.elapsed} 秒 · 设定曝光 ${s.seconds} 秒（含初始化时间）`:'曝光结束后自动关闭并返回待机';el('log').textContent=s.log}catch(e){connected=false;el('state').textContent='连接中断';el('service').textContent='服务离线';el('hardware').textContent='连接中断，硬件状态未知'}buttons()}
 run(preview);poll();setInterval(poll,1000);
 </script></html>

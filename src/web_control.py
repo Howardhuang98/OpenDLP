@@ -26,6 +26,8 @@ logfile = None
 started = 0
 stopped = False
 duration = 0
+task_kind = 'exposure'
+diagnostic = None
 
 
 def pattern():
@@ -55,10 +57,11 @@ def get_image(payload):
 
 
 def status():
-    global logfile
+    global logfile, diagnostic
     code = process.poll() if process else None
     active = process is not None and code is None
-    log = (DATA/'exposure.log').read_text(errors='replace')[-7000:] if (DATA/'exposure.log').exists() else ''
+    log_path = DATA / ('diagnostic.log' if task_kind == 'diagnostic' else 'exposure.log')
+    log = log_path.read_text(errors='replace')[-7000:] if log_path.exists() else ''
     phase = '准备中' if active else '就绪'
     if active and 'EXPOSING' in log:
         phase = '曝光中'
@@ -66,11 +69,23 @@ def status():
         phase = '正在停止'
     if process and not active:
         phase = '已停止' if stopped else ('已完成' if code == 0 else '失败，请查看日志')
+    if task_kind == 'diagnostic':
+        phase = '自检中（不曝光）' if active else ('自检已停止' if stopped else '自检完成')
+        if not active and process:
+            result_path = DATA / 'diagnostic.json'
+            try:
+                diagnostic = json.loads(result_path.read_text(encoding='utf-8'))
+            except (OSError, ValueError):
+                diagnostic = dict(ok=False, error='自检未生成结果，请查看日志', checks={})
+            if code != 0 or stopped:
+                diagnostic['ok'] = False
+                diagnostic['error'] = diagnostic.get('error') or '自检被停止或异常退出，请查看日志'
     if logfile and not active:
         logfile.close()
         logfile = None
     return dict(active=active, phase=phase, elapsed=round(time.monotonic()-started,1) if active else 0,
-                seconds=duration, log=log)
+                seconds=duration, log=log, service_online=True, task_kind=task_kind,
+                hardware=diagnostic)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -97,7 +112,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send(404,{'error':'Not found'})
 
     def do_POST(self):
-        global process, logfile, started, stopped, duration
+        global process, logfile, started, stopped, duration, task_kind, diagnostic
         if self.headers.get('X-Control-Token') != TOKEN:
             self.send(403,{'error':'请刷新页面后重试'})
             return
@@ -118,11 +133,26 @@ class Handler(BaseHTTPRequestHandler):
                     get_image(payload).save(output,format='PNG')
                     self.send(200,output.getvalue(),'image/png')
                     return
-                if self.path != '/api/start':
+                if self.path not in ('/api/start', '/api/diagnose'):
                     self.send(404,{'error':'Not found'})
                     return
                 if process and process.poll() is None:
                     self.send(409,{'error':'已有任务正在运行'})
+                    return
+                if self.path == '/api/diagnose':
+                    if logfile:
+                        logfile.close()
+                    (DATA/'diagnostic.json').unlink(missing_ok=True)
+                    diagnostic = None
+                    logfile = (DATA/'diagnostic.log').open('w')
+                    process = subprocess.Popen([sys.executable, '-u', str(ROOT/'check_startup.py'),
+                                                '--result', str(DATA/'diagnostic.json')],
+                                               stdout=logfile, stderr=subprocess.STDOUT, cwd=ROOT)
+                    task_kind = 'diagnostic'
+                    started = time.monotonic()
+                    stopped = False
+                    duration = 0
+                    self.send(200, status())
                     return
                 seconds = float(payload.get('seconds',10))
                 pwm = int(payload.get('pwm',100))
@@ -138,6 +168,8 @@ class Handler(BaseHTTPRequestHandler):
                 logfile = (DATA/'exposure.log').open('w')
                 process = subprocess.Popen([sys.executable,'-u',str(ROOT/'exposure_worker.py'),str(DATA/'job.json')],
                                            stdout=logfile,stderr=subprocess.STDOUT,cwd=ROOT)
+                task_kind = 'exposure'
+                diagnostic = None
                 started = time.monotonic()
                 stopped = False
                 duration = job['frames']/60
