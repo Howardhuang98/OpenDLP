@@ -1,48 +1,29 @@
-# Some project-specific ignores
-*spi.txt
-*.xlsx
-.temp/*
-*.3mf
-enclosure/.external-models/*
+# Python environments and generated files
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.coverage
+htmlcov/
 
-# FreeCAD
-*FCStd1
-
-# For PCBs designed using KiCad: https://www.kicad.org/
-# Format documentation: https://kicad.org/help/file-formats/
-
-# Temporary files
-*.000
-*.bak
-*.bck
-*.kicad_pcb-bak
-*.kicad_sch-bak
-*-backups
-*.kicad_prl
-*.sch-bak
-*~
-*#auto*
-
-_autosave-*
-*.tmp
-*-save.pro
-*-save.kicad_pcb
-fp-info-cache
-
-# Netlist files (exported from Eeschema)
-*.net
-
-# Autorouter files (exported from Pcbnew)
-*.dsn
-*.ses
-
-# Exported BOM files
-*.xml
-*.csv
-
-# Python
-*/__pycache__/
-*.pyc
-
-# Runtime exposure data (generated beside web_control.py)
+# Runtime jobs, images, locks and logs
 control_data/
+*.log
+
+# Local archives and mechanical designs outside the software release
+/.local-archive/
+/structure/
+/.temp/
+
+# Local settings and editor / operating-system files
+.env
+.env.*
+!.env.example
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*.tmp
+*.bak
+*~

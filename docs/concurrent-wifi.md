@@ -1,48 +1,70 @@
-# 同时连接 Wi-Fi 和开启热点
+# v0.1 热点使用与维护
 
-本机 `iw list` 声明支持一个 managed 接口和一个 AP 接口并发，且只能使用一个信道。脚本保留 `wlan0` 的现有连接，通过虚拟接口 `ap0` 提供热点。
+热点程序保留 `wlan0` 的现有 Wi-Fi 配置，通过虚拟接口 `ap0` 提供 `DLP-Control`。它依赖无线设备支持 managed + AP 并发；目前脚本按同一信道运行，不假定所有网卡都支持。
 
-## 安装
+## 使用
 
-脚本已放在树莓派 `/home/hao/dlp-test/network/`。确认没有曝光任务，再在 SSH 终端执行：
+树莓派启动网页服务和热点服务后，手机或电脑连接 **DLP-Control**，在浏览器输入 `http://192.168.50.1:8080/`。热点默认不设置密码。提示“无互联网”时保持连接；无需外网即可访问本机控制台。
+
+网页没有账户登录，能连接热点的人可以打开控制台。浏览器断线不会主动停止曝光。
+
+## 首次安装
+
+先确保树莓派上的网页服务可访问、没有曝光或自检任务，再执行：
 
 ```bash
+sudo apt install network-manager iw dnsmasq-base
 sudo bash /home/hao/dlp-test/network/install-hotspot.sh
 ```
 
-如 sudo 提示输入密码，输入树莓派用户密码（输入时不回显）。热点采用开放模式，不设置 Wi-Fi 密码。
+安装程序创建 `dlp-concurrent-ap` 连接配置，安装 `/usr/local/lib/dlp-hotspot.py` 和 `/etc/systemd/system/dlp-hotspot.service`，然后启用系统服务。已存在同名热点配置时，安装脚本会停止，避免覆盖。
 
-等待约 20 秒，用电脑或手机直接连接 **DLP-Control**，再打开 **http://192.168.50.1:8080/**。原局域网地址在原 Wi-Fi 连接有效时仍可使用。
+已有 SD 卡已安装热点，无需重复执行首次安装。网页程序更新也不意味着系统中安装的热点脚本已更新。
 
-热点没有密码，控制台也没有账户登录；附近的人连接后可以操作曝光设备。
+## 更新热点脚本
 
-已在该设备上验证：原 Wi-Fi 与 `ap0` 热点同时连接，均使用信道 1；热点地址为 `192.168.50.1`，树莓派本机访问该地址的控制台返回 HTTP 200。仍需用手机或电脑实际连接热点，验证客户端获取地址及网页访问；尚未验证重启、换地点和漫游场景。
-
-## 行为和限制
-
-- 服务开机运行，约每 10 秒检查状态；仅在控制台确认空闲时尝试启动热点或调整热点信道。无法读取曝光状态时暂缓调整。
-- 热点跟随 `wlan0` 当前信道；没有已连接网络可参考时默认信道 6。
-- 单无线芯片共享带宽。上游网络换信道或树莓派漫游时，热点可能短暂断开，驱动也可能限制重连；不保证无缝切换。
-- 更换地点、接入新 Wi-Fi 后应先验证连接，再开始曝光。浏览器断线不会主动停止曝光。
-- 无上游网络时仍可控制设备，但不要假定热点能够访问互联网。手机提示“无互联网”时选择保持连接。
-- 当前没有网页 Wi-Fi 配网界面；新增上游 Wi-Fi 仍需在树莓派中配置。
-- 如需长期稳定并发，建议使用受 Linux 支持的 USB Wi-Fi 网卡承担其中一个角色，避免同信道限制。
-
-## 排查和撤销
-
-查看服务状态和日志：
+确认无任务，在原 Wi-Fi 或本地终端中操作：
 
 ```bash
-sudo systemctl status dlp-hotspot --no-pager
-sudo journalctl -u dlp-hotspot -n 50 --no-pager
+sudo systemctl stop dlp-hotspot.service
+sudo install -m 755 /home/hao/dlp-test/network/dlp-hotspot.py /usr/local/lib/dlp-hotspot.py
+sudo install -m 644 /home/hao/dlp-test/network/dlp-hotspot.service /etc/systemd/system/dlp-hotspot.service
+sudo systemctl daemon-reload
+sudo systemctl start dlp-hotspot.service
+```
+
+停止热点会断开通过热点建立的 SSH。更新脚本不会重新创建连接配置。
+
+## 运行关系与限制
+
+- 约每 10 秒检查 `wlan0` 信道和 `ap0` 状态。
+- 仅在需要调整且 `GET /api/status` 返回 `active=false` 时建立或调整热点。
+- 网页不可访问、状态未知或任务进行中时暂缓调整；因此网页服务失败也可能导致热点无法建立。
+- 热点跟随上游 Wi-Fi 信道；无已知信道时首次使用信道 6，之后可沿用已记住的信道。
+- 单无线设备共享带宽，漫游、信道切换或驱动限制可能造成热点断开。
+- 未提供网页配网功能，新增上游 Wi-Fi 仍需在树莓派中配置。
+
+v0.1 未在本次整理时连接实机。重启后的启动、客户端获取地址、上游 Wi-Fi 变化及图像传输时的网络表现，需要回实验室验证。
+
+## 排查
+
+```bash
+systemctl --user status dlp-control.service --no-pager
+curl -s http://127.0.0.1:8080/api/status
+sudo systemctl status dlp-hotspot.service --no-pager
+sudo journalctl -u dlp-hotspot.service -n 50 --no-pager
 /usr/sbin/iw dev
 nmcli device status
 ```
 
-需要撤销时，在没有曝光任务且确认光源关闭后运行：
+先确认网页状态接口正常，再排查热点。
+
+## 撤销
+
+在没有任务、确认光源关闭后，从原 Wi-Fi 或本地终端执行：
 
 ```bash
 sudo bash /home/hao/dlp-test/network/uninstall-hotspot.sh
 ```
 
-撤销操作移除本脚本的热点服务和连接配置，保留原有 `wlan0` Wi-Fi 配置。请从原 Wi-Fi 或本地终端执行；通过热点连接的 SSH 会断开。
+撤销会移除本脚本安装的服务、热点脚本和连接配置，保留原有 `wlan0` 配置。
