@@ -1,4 +1,4 @@
-# v0.1 程序流程
+# v0.2 程序流程
 
 本文描述当前源码实际执行的流程。系统由网页服务、每次任务的工作进程、底层驱动和可选热点服务组成。
 
@@ -8,6 +8,9 @@
 | --- | --- | --- |
 | `control.html` | 图案、曝光时间、PWM、操作按钮 | 请求接口；每秒查询状态；显示预览、自检和日志 |
 | `web_control.py` | HTTP 请求 | 参数校验、图像处理、任务互斥、启动／停止子进程 |
+| `simulate_control.py` | 本机 HTTP 请求 | 独立模拟服务；内存计时、模拟状态及日志，不导入硬件服务 |
+| `image_preview.py` | 图像数据 | 硬件服务与模拟服务共用的灰度画布、内置图案和居中处理 |
+| `calibration_workflow.py` | 固定像素几何、人工毫米观测、验证阈值 | 生成目标坐标、计算 X/Y 比例和验证误差；无硬件／相机依赖 |
 | `exposure_worker.py` | `control_data/job.json` | 初始化、传图、有限帧曝光和资源清理 |
 | `check_startup.py` | 可选 `--result` 输出路径 | 启动、复用、待机检查；写入结构化结果 |
 | `UV_projector/controller.py` | I²C／SPI 对象与图像数组 | DLPC1438 模式、LED 参数、FPGA 缓冲和状态信号 |
@@ -16,13 +19,17 @@
 
 网页不直接操作 GPIO。任务工作进程使用底层驱动，热点服务不调用投影驱动。
 
+手动标定由网页四步向导组织，独立预览 `source=calibration`，不改变图案编辑器状态。`image_preview.py` 生成两组固定十字中心距图案，预览与曝光沿用同一渲染及哈希校验；用户明确确认后才通过原任务接口投影。`app_settings.py` 保存原始观测和可选 `workflow` 记录，通过 `calibration_workflow.py` 重新验证，响应附带派生误差报告。旧标定无流程记录仍可读取，标记为未经向导复核。未来相机仅作为新的观测来源另行开发，本版仅接受人工记录。
+
+本机开发走独立路径：`control.html → simulate_control.py → image_preview.py / 内存计时状态`，监听 `127.0.0.1:8081`，没有到驱动、工作进程、热点或 `control_data/` 的调用路径。模拟接口沿用同名 HTTP 路径，状态增加 `simulation=true` 和曝光 `remaining` 秒数；页面依据服务注入的模式标识显示明确的模拟文案。详见 [本机模拟预览](local-preview.md)。以下硬件流程不适用于模拟模式。
+
 ## 2. 开机与网络
 
 ```mermaid
 flowchart TD
     BOOT["树莓派开机"] --> USER["用户 systemd<br/>需为运行用户启用 linger"]
     USER --> SERVICE["dlp-control.service"]
-    SERVICE --> WEB["启动 web_control.py<br/>独占文件锁，监听 0.0.0.0:8080"]
+    SERVICE --> WEB["启动 web_control.py<br/>独占文件锁，监听 0.0.0.0:80"]
     BOOT --> NM["NetworkManager"]
     NM --> AP["dlp-hotspot.service<br/>启动 dlp-hotspot.py"]
     AP --> POLL["约每 10 秒读取 wlan0 信道和 ap0 状态"]
@@ -33,13 +40,15 @@ flowchart TD
     CONNECT --> POLL
 ```
 
-两个服务没有直接的 systemd 启动顺序依赖：网页服务属于用户实例，热点服务属于系统实例。热点脚本通过 HTTP 查询进行运行时协调。无法读取网页状态时 `idle()` 返回 false，因此网页未启动可能导致热点也无法建立。
+两个服务没有直接的 systemd 启动顺序依赖：网页服务属于用户实例，热点服务属于系统实例。热点脚本通过 HTTP 查询进行运行时协调。无法读取网页状态时 `control_status()` 返回 None 并暂缓网络变更，因此网页未启动可能导致热点也无法建立。
 
 热点使用与 `wlan0` 相同的信道；无已知信道时首次回退到信道 6。已建立热点的情况下，没有新信道信息时沿用脚本记住的信道。原 Wi-Fi 配置由 NetworkManager 保留。
 
 ## 3. 图案预览
 
-`POST /api/preview` 使用内置图案或上传图片，转换为灰度并放到 2560 × 1440 画布中央，返回 PNG。超出画布的图片被拒绝，不自动缩放。此接口只做内存图像处理，不启动工作进程或操作光源。
+`POST /api/preview` 通过共享 `image_preview.render_image()` 处理内置图案或上传图片，应用编辑参数后放到 2560 × 1440 灰度画布，返回 PNG 和 `X-Image-Meta` 元数据头。默认原尺寸居中、不自动缩放；可手动选择适配、缩放、旋转、翻转、反相、二值化及像素偏移。允许越界并自动只输出画布内部分，不修改源图；内存上限仍适用。此接口只做内存图像处理，不启动工作进程或操作光源。
+
+新编辑请求通过 SHA256 检查提交图案与预览像素是否一致；真实服务把编辑元数据写入 `job.json`。详细处理顺序和边界见 [图案编辑器](pattern-editor.md)。底层工作进程仍读取最终 `pattern.png`，不重复应用变换。
 
 网页限制上传文件为 8 MB，服务限制 JSON 请求体为 12 MB；上传图像通过 Base64 放入 JSON。
 
@@ -104,8 +113,18 @@ sequenceDiagram
 
 | 方法 | 路径 | 功能 |
 | --- | --- | --- |
-| GET | `/` | 页面与本次服务启动生成的请求令牌 |
-| GET | `/api/status` | 当前进程状态、日志、自检结果 |
+| GET | `/` | 共用页面文档与本次服务启动生成的请求令牌；`#projection` / `#settings` 由前端切页，不发送到服务端 |
+| GET | `/api/status` | 当前进程状态、日志、自检结果；实机另提供无凭据的网络意图给系统服务 |
+| GET | `/api/settings` | 标定、默认参数、修订号与存储状态 |
+| POST | `/api/settings` | 校验修订号后保存标定或默认参数；任务运行时拒绝 |
+| GET | `/api/network` | 请求令牌保护，空闲时查询已保存网络 |
+| POST | `/api/network/connect` | 空闲时切换已有 wlan0 客户端网络；实机需显式启用 |
+| POST | `/api/network/add` | 空闲时校验 SSID／密码并创建 wlan0 网络；允许 HTTP，实机仍要求显式启用与已有权限 |
+| POST | `/api/network/scan` | 显式搜索 wlan0 附近网络，最多 40 条；要求令牌、启用和空闲 |
+| POST | `/api/network/configure` | 保存两个开关或已保存网络的默认 UUID；带修订号及确认，不接收密码或任意命令 |
+| GET | `/api/ota` | 请求令牌保护，读取更新状态 |
+| POST | `/api/ota/check` | 空闲时检查固定 GitHub 仓库正式 Release |
+| POST | `/api/ota/install` | 确认版本后交给独立用户更新器；需显式启用，维护期间禁止新任务和设置修改 |
 | POST | `/api/preview` | 图像预览 |
 | POST | `/api/start` | 开始单次曝光 |
 | POST | `/api/diagnose` | 开始不曝光自检 |
@@ -123,8 +142,17 @@ POST 请求必须带 `X-Control-Token`。令牌由页面提供，不是账户认
 | `control_data/diagnostic.log` | 最近一次自检日志 |
 | `control_data/diagnostic.json` | 最近一次自检结果，非实时硬件状态 |
 | `control_data/server.lock` | 网页服务的进程独占锁 |
+| `control_data/settings.json` | 实机标定与默认参数；模拟端使用独立 simulation_data/settings.json |
+| `control_data/network.json` | 实机热点／客户端开关与默认网络 UUID；无密码，模拟仅存内存 |
+| `/run/dlp-network-state.json` | 系统网络服务 v2 心跳，提供已应用修订及实际接口状态 |
+
+`app_settings.py` 负责校验与原子保存；`network_settings.py` 使用固定参数 nmcli 查询／切换网络，新增则调用 `wifi_provision.py`，通过 D-Bus 将密码交给 NetworkManager，不放入命令行。`wifi_config.py` 在模拟和实机间共用输入校验。设置与网络提交操作共用任务锁，各次网络调用有超时。可选 TLS 监听与 HTTP 共用任务锁、令牌及状态；HTTP 80 仍服务于热点脚本。部署需同步新增模块，详见 [尺寸标定与系统设置](calibration-settings.md)。
 
 三组测试保留在 `src/`：`test_controller_startup.py` 验证启动与模式切换，`test_exposure_worker.py` 验证工作进程清理，`test_web_diagnostic.py` 验证自检 API、任务互斥、停止和令牌。它们使用模拟对象，不能代替实验室验收。
+
+另有跨平台的 `test_simulate_control.py`，覆盖本机模拟服务和共享图片处理，不需要 `fcntl` 或硬件依赖。
+
+`network_preferences.py` 校验并保存网络意图。系统中的新版 `network/dlp-hotspot.py` 空闲时应用固定接口配置，独立维护热点并发布心跳；客户端失败不跳过热点维护。服务未就绪时禁止网页开关，保存修订未应用时拒绝新曝光／自检。`test_network_controls.py` 用模拟命令验证意图持久化、扫描过滤、服务状态、接口边界和客户端失败后的热点处理；不会运行真实网络命令。
 
 ## 9. 当前硬件映射
 

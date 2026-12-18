@@ -9,6 +9,7 @@ htmlcov/
 
 # Runtime jobs, images, locks and logs
 control_data/
+simulation_data/
 *.log
 
 # Local archives and mechanical designs outside the software release

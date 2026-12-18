@@ -7,7 +7,7 @@ for tool in /usr/sbin/iw /usr/sbin/dnsmasq /usr/bin/nmcli /usr/bin/python3; do
 done
 python3 - <<'PY'
 import json, urllib.request
-with urllib.request.urlopen('http://127.0.0.1:8080/api/status', timeout=3) as response:
+with urllib.request.urlopen('http://127.0.0.1/api/status', timeout=3) as response:
     if json.load(response)['active']:
         raise SystemExit('Stop the exposure before changing network settings.')
 PY
@@ -32,5 +32,5 @@ systemctl daemon-reload
 systemctl enable --now dlp-hotspot.service
 trap - ERR
 echo 'Installed. Wait about 20 seconds, then connect to DLP-Control (no password).'
-echo 'Open http://192.168.50.1:8080/ and verify the console.'
+echo 'Open http://192.168.50.1/ and verify the console.'
 echo 'Check: sudo journalctl -u dlp-hotspot -n 30 --no-pager'

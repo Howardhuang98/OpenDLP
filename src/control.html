@@ -1,29 +1,840 @@
 <!doctype html>
-<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>DLP Control v0.1 · 曝光控制台</title>
+<html lang="zh-CN" data-mode="hardware">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>WISE DLP v0.2 · 投影</title>
 <style>
-:root{color-scheme:dark;font-family:system-ui,sans-serif;background:#10151e;color:#edf2fa}*{box-sizing:border-box}body{max-width:1100px;margin:auto;padding:28px}header{display:flex;justify-content:space-between;align-items:center;margin-bottom:24px}h1{font-size:28px;margin:0}small,.hint{color:#a3afc0}main{display:grid;grid-template-columns:340px 1fr;gap:22px}section{background:#1a2331;border:1px solid #303d50;border-radius:16px;padding:24px}label{display:block;margin:20px 0 8px}input,select,button{font:inherit;border-radius:8px;padding:12px;width:100%;border:1px solid #43516a;background:#101824;color:inherit}button{cursor:pointer;margin-top:14px;font-weight:650}button:disabled{opacity:.45;cursor:default}.start{background:#5269ef;border:0}.stop{background:#9c3343;border:0}.badge{border-radius:20px;background:#27364b;padding:8px 18px}img{width:100%;aspect-ratio:16/9;object-fit:contain;background:black;border:1px solid #43516a}pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:260px;overflow:auto;font-size:12px;color:#aebdd2}#error{color:#ffacac;min-height:24px}.hint{font-size:13px;line-height:1.7}#elapsed{font-variant-numeric:tabular-nums}@media(max-width:750px){main{grid-template-columns:1fr}body{padding:16px}header{gap:12px}h1{font-size:23px}}
-</style>
-<header><div><h1>DLP 曝光控制台</h1><small>DLP Control v0.1 · Elegoo Mars 4 DLP · Raspberry Pi</small></div><span class="badge" id="state">连接中</span></header>
-<main><section><label for="source">投影图案</label><select id="source"><option value="test">棋盘格＋中心十字</option><option value="upload">上传图片</option></select>
-<input id="file" type="file" accept="image/png,image/jpeg,image/bmp" hidden>
-<p class="hint">画布 2560 × 1440。上传图像转为灰度，原尺寸居中；白色曝光，黑色不曝光。</p>
-<label for="seconds">曝光时间（秒）</label><input id="seconds" type="number" min="0.1" max="120" step="0.1" value="10">
-<label for="pwm">LED PWM（0–1023）</label><input id="pwm" type="number" min="0" max="1023" value="100"><p class="hint">默认 100，约 9.8%。PWM 比例不等于校准后的光功率。</p>
-<button id="preview">更新预览</button><label><input id="covered" type="checkbox" style="width:auto"> 已关闭 UV 遮光罩，准备曝光</label><button id="start" class="start" disabled>开始曝光</button><button id="stop" class="stop" disabled>停止曝光</button><p id="error"></p></section>
-<section><h2 style="margin-top:0">设备自检</h2><p id="service" class="hint">服务连接中</p><button id="diagnose">运行自检（不曝光）</button><p class="hint">检测启动、通信、复用和待机，结束后关闭投影控制器。SPI 仅检测接口打开；不验证光输出。</p><p id="hardware" class="hint">硬件未检测</p><pre id="checks"></pre><h2>图案预览</h2><img id="image" alt="待投影图案"><p id="elapsed" class="hint">待机 · 曝光结束后自动关闭并返回待机</p><details><summary>运行日志</summary><pre id="log"></pre></details></section></main>
+:root{color-scheme:dark;font-family:system-ui,sans-serif;background:#10151e;color:#edf2fa;--muted:#a3afc0;--line:#334158;--accent:#8194ff}*{box-sizing:border-box}body{max-width:1440px;margin:auto;padding:24px}h1{font-size:26px;margin:0 0 5px}h2{font-size:18px;margin:0 0 14px}h3{font-size:14px;margin:0 0 12px;color:var(--accent)}p{margin:10px 0}header{display:flex;align-items:center;justify-content:space-between;gap:16px;margin:22px 0}small,.hint{color:var(--muted)}.hint{font-size:12px;line-height:1.7}.badge,.chip{border-radius:20px;background:#27364b;padding:8px 14px;font-size:12px;white-space:nowrap}.chip{color:#b7c3ff}
+main{display:grid;grid-template-columns:330px minmax(0,1fr);gap:20px;align-items:start}.panel{background:#1a2331;border:1px solid var(--line);border-radius:14px;padding:20px}.group+.group{border-top:1px solid var(--line);margin-top:20px;padding-top:20px}.workspace{display:grid;gap:18px;min-width:0}label{display:block;font-size:13px;margin:10px 0 7px}input,select,button{font:inherit;border-radius:7px;padding:10px;width:100%;border:1px solid #46546d;background:#111a28;color:inherit}input[type=checkbox]{width:auto;margin:0 8px 0 0;accent-color:#8194ff}input[type=file]{font-size:12px}button{cursor:pointer;font-size:13px;font-weight:600}button:disabled{opacity:.42;cursor:default}input:disabled,select:disabled{opacity:.5}button:hover:not(:disabled){border-color:var(--accent)}input:focus-visible,select:focus-visible,button:focus-visible,a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}.row{display:grid;grid-template-columns:1fr 1fr;gap:10px}.checks{display:flex;flex-wrap:wrap;gap:6px 14px}.checks label,.check{display:flex;align-items:center;line-height:1.5}.checks label{margin:8px 0}.toolbar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}.toolbar h2{margin:0}.small-actions{display:flex;gap:8px;align-items:center}.small-actions button{width:auto}.nudge{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:10px}.nudge button{padding:8px}.start{background:#5269ef;border-color:#5269ef}.stop{background:#9c3343;border-color:#9c3343}.actions{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px}.actions button{font-size:15px;padding:13px}.simulation-notice{background:#423414;border:1px solid #d5a83c;border-radius:12px;padding:13px 16px;color:#ffe3a3;font-size:13px;line-height:1.7}
+.preview-wrap{position:relative;aspect-ratio:16/9;background:#000;border:1px solid #46546d;margin-top:15px;overflow:hidden}.preview-wrap img{width:100%;height:100%;display:block;object-fit:contain;image-rendering:pixelated}.preview-wrap.stale img{opacity:.4}.preview-wrap.stale::after{content:'预览未更新 · 禁止曝光';position:absolute;inset:0;display:grid;place-items:center;color:#ffde91;background:#10151e55;pointer-events:none;font-size:15px}.overlay{position:absolute;inset:0;pointer-events:none;background-image:linear-gradient(#58d7ff50 1px,transparent 1px),linear-gradient(90deg,#58d7ff50 1px,transparent 1px);background-size:10% 10%}.overlay:before,.overlay:after{content:'';position:absolute;background:#58d7ff99}.overlay:before{width:1px;left:50%;top:0;bottom:0}.overlay:after{height:1px;top:50%;left:0;right:0}.readout{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font:12px ui-monospace,monospace;color:var(--muted);padding:10px 0}.preview-meta{font-size:13px;line-height:1.8;color:#c2ccdd;min-height:25px}.warning{color:#ffcf7f;background:#45341c;border-radius:8px;padding:10px 12px;font-size:13px;line-height:1.6}.error{color:#ffb0b0;font-size:13px;line-height:1.6;min-height:20px}.preview-state{font-size:12px;color:#ffcf7f}.preview-state.ready{color:#8bdfb3}a.download{font-size:13px;color:#b7c3ff}a[aria-disabled=true]{opacity:.4;pointer-events:none}pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:220px;overflow:auto;font-size:12px;color:#b6c3d7}summary{cursor:pointer;font-size:14px}#elapsed{font-variant-numeric:tabular-nums}.diagnostic button{max-width:260px;margin:8px 0}[hidden]{display:none!important}
+@media(max-width:900px){main{grid-template-columns:290px minmax(0,1fr)}body{padding:16px}.panel{padding:16px}}@media(max-width:720px){main{grid-template-columns:1fr}header{align-items:flex-start}h1{font-size:22px}.badge{white-space:normal}.panel{padding:16px}}
+.coordinate-frame{display:grid;grid-template-columns:54px minmax(0,1fr);grid-template-rows:44px auto;margin-top:12px;min-width:0}
+.axis-corner{align-self:end;padding:0 8px 8px 0;text-align:right;font:11px ui-monospace,monospace;color:#b7c3d8}
+.axis{position:relative;color:#b7c3d8;font:11px ui-monospace,monospace;user-select:none}
+.axis-x{grid-column:2;grid-row:1;border-bottom:1px solid #63748f}
+.axis-title{position:absolute;top:0;left:50%;transform:translateX(-50%);color:#9bc9e7;white-space:nowrap}
+.axis-y{grid-column:1;grid-row:2;border-right:1px solid #63748f}
+.axis-tick{position:absolute}
+.axis-x .axis-tick{bottom:0;height:7px;border-left:1px solid #8192ad}
+.axis-y .axis-tick{right:0;width:7px;border-top:1px solid #8192ad}
+.axis-x .axis-tick span{position:absolute;bottom:10px;transform:translateX(-50%)}
+.axis-y .axis-tick span{position:absolute;right:10px;transform:translateY(-50%)}
+.axis-x .axis-tick:first-of-type span{transform:none}.axis-x .axis-tick:last-child span{transform:translateX(-100%)}
+.axis-y .axis-tick:first-child span{transform:none}.axis-y .axis-tick:last-child span{transform:translateY(-100%)}
+.coordinate-frame .preview-wrap{grid-column:2;grid-row:2;margin:0;border:0;outline:1px solid #46546d;min-width:0}
+@media(max-width:480px){.coordinate-frame{grid-template-columns:44px minmax(0,1fr)}.axis,.axis-corner{font-size:10px}}
+dialog{max-width:480px;width:calc(100% - 32px);background:#1a2331;color:#edf2fa;border:1px solid #63748f;border-radius:14px;padding:24px}dialog::backdrop{background:#0009}dialog p{white-space:pre-line;line-height:1.7}
+.page-bar{position:sticky;top:0;z-index:10;display:flex;justify-content:space-between;align-items:center;gap:16px;padding:12px 0;margin-bottom:20px;background:#10151ef5;border-bottom:1px solid var(--line)}
+.page-nav{display:flex;gap:6px;background:#1a2331;padding:4px;border:1px solid var(--line);border-radius:10px}
+.page-nav a{padding:10px 28px;color:var(--muted);text-decoration:none;border-radius:6px;font-size:15px;font-weight:600}
+.page-nav a[aria-current=page]{background:#5269ef;color:white}
+.task-controls{display:flex;align-items:center;gap:10px}.task-controls button{width:auto;white-space:nowrap}
+.settings-layout{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px}
+.settings-intro{grid-column:1/-1}.settings-intro h2{font-size:22px;margin:0}
+.network-panel{grid-column:2;grid-row:2/span 3}
+#ota-message:empty{display:none}
+.settings-shortcut{display:inline-block;font-size:12px;color:#b7c3ff;margin-top:12px}
+@media(max-width:720px){.settings-layout{grid-template-columns:1fr}.network-panel{grid-column:auto;grid-row:auto}.page-bar{gap:8px;flex-wrap:wrap}.page-nav a{padding:10px 22px}.task-controls{margin-left:auto}.row{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
+#projection-page{grid-template-columns:minmax(0,1fr)}
+.drawing-tools{display:flex;flex-wrap:wrap;gap:8px;padding:12px 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line);margin-top:12px}
+.tool-group{display:flex;align-items:center;gap:5px;flex-wrap:wrap;padding-right:8px;border-right:1px solid var(--line)}
+.tool-group button{width:auto;min-height:38px;padding:8px 11px}.tool-group label{margin:0;font-size:12px;color:var(--muted)}.tool-group select{width:80px;padding:8px;font-size:12px}
+.drawing-tools button[aria-pressed=true],.drawing-tools button[aria-expanded=true],.pattern-palette button[aria-pressed=true]{background:#354989;border-color:#8194ff;color:white}
+.tool-options{background:#121c2a;border:1px solid var(--line);border-radius:10px;padding:16px;margin:12px 0}
+.tool-options>div{max-width:760px}.tool-options .checks{gap:6px 18px}
+.pattern-palette{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px;margin-bottom:12px}
+.pattern-palette button{display:flex;align-items:center;gap:8px;text-align:left}.pattern-icon{font-size:22px;color:#c8d1ff;width:28px;text-align:center}
+#tool-readout{color:#c8d1ff;font-variant-numeric:tabular-nums}.drawing-hint{margin:4px 0}
+@media(max-width:720px){.tool-group{border:0;padding:0}.tool-group button{padding:9px}.drawing-tools{gap:12px}.tool-options{padding:12px}}
+.gesture-bar{position:sticky;top:72px;z-index:9;background:#1a2331;display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:10px 0;padding:8px 0;border-bottom:1px solid var(--line)}.gesture-bar>span:first-child{font-size:12px;color:var(--muted)}.gesture-bar button{width:auto;padding:8px 14px}
+@media(max-width:720px){.gesture-bar{top:120px}}
+.gesture-bar button[aria-pressed=true]{background:#354989;border-color:#8194ff}
+#preview-wrap{touch-action:none;user-select:none;cursor:grab}#preview-wrap[data-gesture=rotate]{cursor:crosshair}#preview-wrap[data-gesture=scale]{cursor:ns-resize}
+#preview-wrap.dragging{cursor:grabbing}#preview-wrap.dragging img{opacity:.75}
+#preview-wrap.dragging::after{content:'拖动示意 · 松开生成精确预览 · Esc 取消';display:block;inset:auto 0 0;padding:8px;text-align:center;font-size:12px;z-index:2}
+#preview-wrap.drop-ready{outline:3px dashed #8194ff}
+/* Compact instrument UI: canvas first, monochrome tools, explicit safety actions. */
+:root{font-family:Inter,"Segoe UI","Microsoft YaHei",sans-serif;background:#171819;color:#e5e5e5;--muted:#939597;--line:#36383a;--accent:#c7d0d5;color-scheme:dark}
+body{max-width:1720px;padding:0 24px 24px}h1{font-size:17px;font-weight:650;letter-spacing:.04em;margin:0}h2{font-size:14px;font-weight:600}h3{color:#c5c7c8;font-size:12px;font-weight:600}p{margin:8px 0}header{display:none}
+.page-bar{top:0;margin:0 0 20px;padding:0;height:60px;background:#171819;gap:28px}.brand{display:flex;align-items:baseline;gap:10px;white-space:nowrap}.brand small{font:11px ui-monospace,monospace;color:var(--muted)}
+.page-nav{border:0;border-radius:0;background:none;padding:0;gap:24px;align-self:stretch}.page-nav a{display:flex;align-items:center;padding:0 2px;border-radius:0;font-size:13px;font-weight:400;border-bottom:2px solid transparent}.page-nav a[aria-current=page]{background:none;border-color:#e5e5e5;color:#fff}.task-controls{margin-left:auto;gap:14px}.badge{padding:0;background:none;color:var(--muted);font-size:12px}.badge:before{content:'';display:inline-block;width:6px;height:6px;background:currentColor;border-radius:50%;margin-right:7px}
+.simulation-notice{border:0;border-radius:0;background:none;color:#c5ae78;padding:0;margin:0 0 14px;font-size:11px;line-height:1.5}
+.panel{border:0;border-radius:0;background:none;padding:0}.workspace{grid-template-columns:minmax(0,1fr) 256px;gap:0 28px;align-items:start}.canvas-panel{min-width:0}.inspector{border-left:1px solid var(--line);padding-left:24px;min-width:0}.diagnostic{border-top:1px solid var(--line);padding-top:18px;margin-top:24px}
+.toolbar{gap:8px}.canvas-title{min-height:28px;margin-bottom:10px}.canvas-title h2{display:flex;align-items:baseline;gap:12px}.canvas-title small{font:11px ui-monospace,monospace;font-weight:400}.preview-state{font-size:11px;color:#c8ac70}.preview-state.ready{color:#9cad9b}
+input,select,button{border:1px solid #424446;border-radius:4px;background:#222426;padding:8px;font-size:12px}input:focus-visible,select:focus-visible,button:focus-visible,a:focus-visible,summary:focus-visible{outline:2px solid #aabac6;outline-offset:3px}input[type=checkbox]{accent-color:#d0d8de}button{font-weight:500}button:hover:not(:disabled){background:#303335;border-color:#777b7e}button:disabled{opacity:.35}label{font-size:12px}.hint{font-size:11px;line-height:1.65}.row{gap:12px}.check{gap:2px;align-items:flex-start}.check input{flex-shrink:0;margin-top:3px}.small-actions{gap:4px}
+.drawing-tools{position:sticky;top:60px;z-index:9;margin:0;padding:8px 0;gap:8px 0;background:#171819;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}.tool-group{gap:2px;padding:0 8px;margin:0;border-right:1px solid var(--line);flex-wrap:nowrap}.tool-group:first-child{padding-left:0}.tool-group:last-child{border:0;padding-right:0}.tool-group button,.gesture-bar button{min-height:32px;padding:6px}.tool-group select{width:68px;padding:6px}.tool-group label{font-size:11px}.drawing-tools button{background:none;border-color:transparent;border-radius:3px}.drawing-tools button:hover:not(:disabled){background:#303335;border-color:transparent}.drawing-tools button[aria-pressed=true],.drawing-tools button[aria-expanded=true],.gesture-bar button[aria-pressed=true],.pattern-palette button[aria-pressed=true]{background:#3d4246;border-color:#6a747c;color:#fff}
+.icon-button,.tool-group .icon-button,.gesture-bar .icon-button{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;min-width:32px;padding:6px;flex-shrink:0;text-decoration:none;color:#cdd0d2;position:relative}.icon{width:18px;height:18px;display:block;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}.icon-button[data-tooltip]:hover:after,.icon-button[data-tooltip]:focus-visible:after{content:attr(data-tooltip);position:absolute;top:calc(100% + 8px);left:50%;transform:translateX(-50%);padding:5px 8px;background:#e5e5e5;color:#171819;border-radius:3px;font:11px system-ui;white-space:nowrap;z-index:30;pointer-events:none}.icon-button:first-child[data-tooltip]:after{left:0;transform:none}
+.gesture-bar{position:static;display:flex;flex-wrap:nowrap;gap:2px;margin:0;padding:0 8px;border:0;border-right:1px solid var(--line);background:none}.tool-options{border:0;border-bottom:1px solid var(--line);border-radius:0;background:#1e2021;padding:16px;margin:0 0 8px}.tool-options>div{max-width:none}.pattern-palette{grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}.pattern-palette button{font-size:11px;gap:6px;padding:8px}.pattern-icon{color:#b8bdc1;width:22px;font-size:20px}
+.canvas-status{display:flex;align-items:center;gap:12px;justify-content:space-between;min-height:32px}#tool-readout{margin:0;font:11px ui-monospace,monospace;color:var(--muted)}.canvas-help{position:relative;flex-shrink:0}.canvas-help summary{list-style:none;display:flex;align-items:center;justify-content:center;width:26px;height:26px;border:1px solid transparent;border-radius:50%;font-size:13px;color:var(--muted)}.canvas-help summary::-webkit-details-marker{display:none}.canvas-help[open] summary{border-color:var(--line)}.help-content{position:absolute;right:0;top:32px;width:min(340px,80vw);padding:12px 16px;background:#282b2d;border:1px solid #46494c;border-radius:4px;z-index:20}.help-content p{margin:5px 0}#import-message:empty{display:none}#import-message{overflow-wrap:anywhere}
+.coordinate-frame{margin-top:0;grid-template-columns:40px minmax(0,1fr);grid-template-rows:32px auto}.axis,.axis-corner{color:#898f93;font-size:10px}.axis-title{color:#969fa4}.axis-x,.axis-y{border-color:#515659}.axis-x .axis-tick{border-color:#747b80}.axis-y .axis-tick{border-color:#747b80}.coordinate-frame .preview-wrap{outline-color:#45494c}.axis-x .axis-tick span{bottom:7px}.axis-y .axis-tick span{right:7px}.axis-corner{padding-bottom:4px}.preview-wrap.stale::after{font-size:12px;color:#d0b77f}.readout{font-size:10px;padding:8px 0;align-items:center;gap:8px}.readout label{margin:0}.readout select{font-size:10px;padding:3px 6px;width:auto;background:none;border:0}.readout .coordinate-end{margin-left:auto}
+.image-details{border-top:1px solid var(--line);margin-top:4px;padding-top:10px}.image-details summary{font-size:11px;color:var(--muted)}.preview-meta{font:11px/1.8 ui-monospace,monospace;color:var(--muted);overflow-wrap:anywhere}.settings-shortcut{color:#c2c8cb;font-size:11px}.warning{background:#302b22;color:#d6bd89;border:1px solid #594b33;border-radius:4px;padding:10px 12px;font-size:12px}.error{color:#e5a29b;font-size:12px}.error:empty{display:none}.start{background:#d6dddf;color:#191d1f;border-color:#d6dddf}.start:hover:not(:disabled){background:#f0f3f4;border-color:#f0f3f4}.stop{background:none;border-color:#754d4b;color:#dba09a}.stop:hover:not(:disabled){background:#412c2b;border-color:#b37871}.actions{gap:8px}.actions button{font-size:12px;padding:9px}.exposure-panel h2{margin:4px 0 18px}.exposure-panel>.row{grid-template-columns:1fr}.exposure-panel label{margin-top:12px}.exposure-panel>.check{margin-top:18px;font-size:11px;line-height:1.7}.exposure-panel .actions{grid-template-columns:1fr}.exposure-panel summary,.diagnostic summary{font-size:12px;color:#afb3b6}.diagnostic button{max-width:none;font-size:12px}.diagnostic p{font-size:11px}pre{font-size:11px;color:#a8b0b5}
+.settings-layout{max-width:1160px;margin:0 auto;gap:24px 40px;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.settings-layout>.panel{border-top:1px solid var(--line);padding:20px 0}.settings-intro h2{font-size:17px}.settings-intro>.hint{max-width:650px}.settings-layout h2{margin-bottom:14px}.settings-layout .warning{font-size:11px}.settings-layout .actions{margin-top:16px}.settings-layout button{width:auto}.settings-layout .actions button{width:100%}.settings-layout .check{font-size:11px}dialog{background:#222426;color:#e5e5e5;border-color:#52575a;border-radius:5px}
+@media(min-width:1500px){.workspace{grid-template-columns:minmax(0,1fr) 280px;gap:0 36px}.inspector{padding-left:28px}}
+@media(max-width:1100px){body{padding:0 18px 18px}.workspace{grid-template-columns:minmax(0,1fr) 224px;gap:0 20px}.inspector{padding-left:18px}.tool-group{padding:0 6px}.icon-button,.tool-group .icon-button,.gesture-bar .icon-button{width:32px;min-width:32px}.pattern-palette{grid-template-columns:repeat(2,minmax(0,1fr))}.preview-state{max-width:55%;text-align:right}}
+@media(max-width:800px){.workspace{grid-template-columns:minmax(0,1fr)}.inspector{border:0;border-top:1px solid var(--line);padding:20px 0 0;margin-top:24px}.exposure-panel>.row,.exposure-panel .actions{grid-template-columns:1fr 1fr}.diagnostic{padding:16px 0 0}.settings-layout{grid-template-columns:1fr;gap:24px}.network-panel{grid-column:auto;grid-row:auto}.page-bar{gap:20px;flex-wrap:nowrap}.page-nav{gap:20px}.task-controls{gap:8px}.task-controls button{font-size:11px;padding:7px}.gesture-bar{top:auto}.drawing-tools{gap:6px 0}.tool-group{border-right:1px solid var(--line)}.canvas-title small{font-size:10px}}
+@media(max-width:480px){body{padding:0 12px 16px}.page-bar{height:54px;margin-bottom:12px;gap:16px}.brand small{display:none}.page-nav{gap:14px}.page-nav a{font-size:12px}.task-controls .badge{font-size:10px}.task-controls button{padding:6px}.drawing-tools{top:54px}.canvas-title{align-items:flex-start}.canvas-title h2{font-size:13px;gap:8px}.preview-state{font-size:10px}.icon-button,.tool-group .icon-button,.gesture-bar .icon-button{height:36px;width:36px;min-width:36px}.tool-group{padding:0 5px}.gesture-bar{padding:0 5px}.canvas-status{align-items:flex-start;margin-top:6px}#tool-readout{font-size:10px;line-height:1.8}.coordinate-frame{grid-template-columns:32px minmax(0,1fr)}.coordinate-end{display:none}.readout{gap:6px}.tool-options{padding:12px}.settings-layout .row{gap:10px}.simulation-notice{font-size:10px}}
+.network-switch{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:16px 0;border-bottom:1px solid var(--line)}
+.network-switch label{margin:0;font-size:14px}.network-switch p{margin:4px 0 0}.network-switch input[role=switch]{appearance:none;width:38px;height:22px;padding:0;margin:0;flex-shrink:0;border-radius:20px;background:#343434;border:1px solid #666;cursor:pointer;position:relative}.network-switch input[role=switch]:before{content:'';position:absolute;top:3px;left:3px;width:14px;height:14px;background:#ccc;border-radius:50%}.network-switch input[role=switch]:checked{background:#e0e0de;border-color:#e0e0de}.network-switch input[role=switch]:checked:before{left:19px;background:#252525}.network-switch input[role=switch]:disabled{cursor:default;opacity:.4}
+.network-section{margin-top:22px}.network-section h3{margin-bottom:8px}.network-panel select{max-width:100%;text-overflow:ellipsis}.network-status{overflow-wrap:anywhere}
+.calibration-wizard{margin-top:18px}.calibration-wizard h3{color:inherit;font-size:16px;margin:6px 0 12px}.wizard-progress{font-size:12px;color:var(--muted);padding-bottom:12px;border-bottom:1px solid var(--line)}.wizard-target{width:100%;aspect-ratio:16/9;display:block;background:#000;object-fit:contain;border:1px solid var(--line);margin:12px 0}.wizard-result{white-space:pre-line;font-variant-numeric:tabular-nums;line-height:1.9}.wizard-nav{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}.wizard-nav button{width:auto}.wizard-nav .wizard-cancel{margin-left:auto}.manual-calibration{margin-top:24px;padding-top:16px;border-top:1px solid var(--line)}.calibration-wizard .warning{margin:12px 0}
+</style></head><body>
+<dialog id="panel-confirm" aria-labelledby="confirm-title"><form method="dialog"><h2 id="confirm-title">确认操作</h2><p id="confirm-message"></p><div class="actions"><button value="cancel" autofocus>取消</button><button id="confirm-accept" value="accept">确认继续</button></div></form></dialog>
+<div class="page-bar"><div class="brand"><h1>WISE DLP</h1><small id="version-label">v0.2</small></div><nav class="page-nav" aria-label="主导航"><a id="nav-projection" href="#projection" aria-current="page">投影</a><a id="nav-settings" href="#settings">设置</a></nav><div class="task-controls"><span class="badge" id="state" role="status">连接中</span><button id="global-stop" class="stop" disabled>停止任务</button></div></div>
+<aside id="simulation-notice" class="simulation-notice" hidden title="图片处理与导出为真实结果；曝光、自检与日志仅为模拟，不代表硬件验证通过。">模拟模式 · 未连接硬件，无光输出</aside>
+<p id="global-error" class="error" role="alert" hidden></p>
+<main id="projection-page" aria-label="投影"><div class="workspace"><section class="panel canvas-panel" aria-label="图案预览">
+<div class="toolbar canvas-title"><h2 tabindex="-1" id="projection-heading">画布 <small>2560 × 1440 px</small></h2><span id="preview-state" class="preview-state" role="status">等待预览</span></div>
+<div id="preview-feedback" class="warning" role="alert" hidden><strong>无法生成预览</strong><p id="preview-error" class="error"></p><p id="preview-recovery" class="hint"></p></div>
+<div class="drawing-tools" aria-label="图案工具">
+<div class="tool-group" role="group" aria-label="工具选项">
+<button data-icon="pattern" data-options="source" aria-label="图案" title="选择图案" aria-expanded="false" aria-controls="options-source">图案</button>
+<button data-icon="upload" id="tool-upload" aria-label="导入图片" title="导入图片">导入</button>
+<button data-icon="sliders" data-options="transform" aria-label="精确变换" title="精确变换" aria-expanded="false" aria-controls="options-transform">变换</button>
+<button data-icon="tone" data-options="tone" aria-label="灰度设置" title="灰度与阈值" aria-expanded="false" aria-controls="options-tone">灰度</button>
+</div>
+<div class="gesture-bar" role="group" aria-label="画布拖动工具"><button data-icon="move" data-gesture="move" aria-label="移动工具" title="移动 · 拖动画布" aria-pressed="true">移动</button><button data-icon="rotate" data-gesture="rotate" aria-label="旋转工具" title="旋转 · 左右拖动" aria-pressed="false">旋转</button><button data-icon="scale" data-gesture="scale" aria-label="缩放工具" title="缩放 · 上下拖动" aria-pressed="false">缩放</button></div>
+<div class="tool-group" role="group" aria-label="缩放与旋转">
+<button data-icon="center" data-action="center" aria-label="居中" title="居中">居中</button>
+<button data-icon="minus" data-action="smaller" aria-label="缩小" title="缩小 10%">缩小</button><button data-icon="plus" data-action="larger" aria-label="放大" title="放大 10%">放大</button>
+<button data-icon="rotate-left" data-action="rotate-left" aria-label="逆时针旋转90度" title="逆时针 90°">左转</button><button data-icon="rotate-right" data-action="rotate-right" aria-label="顺时针旋转90度" title="顺时针 90°">右转</button>
+</div>
+<div class="tool-group" role="group" aria-label="图案效果">
+<button data-icon="flip-x" data-toggle="flip_x" aria-label="水平翻转" title="水平翻转" aria-pressed="false">水平翻转</button><button data-icon="flip-y" data-toggle="flip_y" aria-label="垂直翻转" title="垂直翻转" aria-pressed="false">垂直翻转</button>
+<button data-icon="invert" data-toggle="invert" aria-label="反相" title="反相" aria-pressed="false">反相</button><button data-icon="binary" data-toggle="binary" aria-label="二值化" title="二值化" aria-pressed="false">二值化</button>
+<button data-icon="fit" data-toggle="fit" aria-label="适配画布" aria-pressed="false" title="缩小适配画布">适配</button>
+<button data-icon="reset" id="reset" aria-label="重置" title="重置变换与灰度">重置</button>
+</div>
+<div class="tool-group" role="group" aria-label="预览与导出"><button data-icon="refresh" id="preview" aria-label="更新预览" title="更新预览">预览</button><a data-icon="download" id="download" class="download" aria-label="导出 PNG" title="导出 PNG" download="dlp-pattern.png" aria-disabled="true" tabindex="-1">导出</a></div>
+</div>
+<div class="canvas-status"><p id="tool-readout" class="hint" role="status"></p><details class="canvas-help"><summary aria-label="画布操作帮助" title="操作帮助">?</summary><div class="help-content"><p id="gesture-hint" class="hint">按住画布拖动图案；Shift 锁定主方向，Esc 取消。</p><p class="hint drawing-hint">可拖入图片。超出画布的部分不投影，移回即可恢复，原图不会被裁掉。松开后生成精确预览。</p><p class="hint">画布仅为预览，不是实时投影。</p><label class="check"><input id="auto-preview" type="checkbox" checked>自动更新预览</label></div></details></div>
+<p id="import-message" class="hint" role="status"></p>
+<section id="tool-options" class="tool-options" aria-label="工具选项" hidden>
+<div id="options-source" hidden><h3>选择图案</h3><div class="pattern-palette" aria-label="预设图案"></div>
+<label for="source">投影图案</label><select id="source"><option value="test">棋盘格＋中心十字</option><option value="upload">上传图片</option><option value="checkerboard">全幅棋盘格</option><option value="grid">定位网格</option><option value="cross">中心十字</option><option value="stripes">竖向条纹</option><option value="dots">点阵</option><option value="white">全白（大面积曝光）</option><option value="black">全黑</option></select>
+<label for="file" id="file-label" hidden>上传图片（≤ 8 MB、≤ 1600 万像素、最长边 ≤ 8192）</label><input id="file" type="file" accept=".png,.jpg,.jpeg,.jfif,.bmp,.dib,.tif,.tiff,.webp,.gif,image/png,image/jpeg,image/bmp,image/tiff,image/webp,image/gif" hidden>
+<p class="hint">支持 PNG / JPEG / BMP / TIFF / WebP / GIF。动画或多页只取第 1 帧／页；HEIC、SVG、PDF 请先转为 PNG。导入新图会重置变换及灰度，并开启“适配”，不改变曝光时间和 PWM。</p>
+<div class="row" id="pattern-options" hidden><div><label for="pattern_step">图案间距（px）</label><input id="pattern_step" type="number" min="8" max="512" step="1" value="128" required></div><div><label for="line_width">线宽／点径（px）</label><input id="line_width" type="number" min="1" max="64" step="1" value="4" required></div></div>
+<p class="hint">白色为亮像素，黑色为暗像素。灰度、PWM 均不等于标定光强。</p></div>
+<div id="options-transform" hidden><h3>精确变换</h3>
+<label class="check"><input id="fit" type="checkbox">先缩小适配画布（保持比例）</label>
+<div class="row"><div><label for="scale">缩放（%）</label><input id="scale" type="number" min="1" max="400" step="0.1" value="100" required></div><div><label for="rotation">顺时针旋转（°）</label><input id="rotation" type="number" min="-180" max="180" step="0.1" value="0" required></div></div>
+<div class="checks"><label><input id="flip_x" type="checkbox">左右翻转</label><label><input id="flip_y" type="checkbox">上下翻转</label></div>
+<div class="row"><div><label for="x">水平偏移 X（px）</label><input id="x" type="number" min="-2560" max="2560" step="1" value="0" required></div><div><label for="y">垂直偏移 Y（px）</label><input id="y" type="number" min="-1440" max="1440" step="1" value="0" required></div></div>
+<p class="hint">偏移相对于居中位置：X 正数向右，Y 正数向下。最近邻采样保留像素边界。</p>
+<select id="tool-step" aria-label="工具移动步长" hidden><option value="1">1 px</option><option value="10" selected>10 px</option><option value="100">100 px</option></select>
+<label for="nudge-step">位置微调步长</label><select id="nudge-step"><option value="1">1 px</option><option value="10" selected>10 px</option><option value="100">100 px</option></select>
+<div class="nudge"><button id="move-left" aria-label="向左微调">← 左</button><button id="move-up" aria-label="向上微调">↑ 上</button><button id="move-down" aria-label="向下微调">↓ 下</button><button id="move-right" aria-label="向右微调">→ 右</button></div>
+<span class="hint">画布外内容自动隐藏；移回画布即可恢复。</span></div>
+<div id="options-tone" hidden><h3>灰度与阈值</h3><div class="checks"><label><input id="invert" type="checkbox">反相（黑白互换）</label><label><input id="binary" type="checkbox">启用二值化</label></div>
+<label for="threshold">二值化阈值（0–255）</label><input id="threshold" type="number" min="0" max="255" step="1" value="128" required disabled>
+<p class="hint">灰度 ≥ 阈值变白，其余变黑。透明区域与旋转补边保持黑色。反相可能大幅增加亮像素面积。</p></div></section>
+
+<div class="coordinate-frame" aria-label="画布像素坐标：X 向右，Y 向下">
+<div class="axis-corner" id="axis-y-title">Y (px)<br>↓</div>
+<div class="axis axis-x" id="axis-x" aria-label="X 轴，0 到 2559 像素"><span class="axis-title">X (px) →</span></div>
+<div class="axis axis-y" id="axis-y" aria-label="Y 轴，0 到 1439 像素"></div>
+<div class="preview-wrap stale" id="preview-wrap" tabindex="0" aria-label="图案交互画布：可拖入文件，使用移动、旋转或缩放工具拖动" data-gesture="move"><img id="image" alt="待投影图案" draggable="false"><div id="overlay" class="overlay" hidden></div></div>
+</div>
+<div class="readout"><span id="cursor">坐标：—</span><select id="axis-unit" aria-label="坐标单位"><option value="px">px</option><option value="mm" disabled>mm（需标定）</option></select><label class="check"><input id="show-grid" type="checkbox">参考网格</label><span class="coordinate-end" id="coordinate-end">2559, 1439 ↘</span></div>
+<p id="image-warning" class="warning" hidden></p>
+<details class="image-details"><summary>图像信息与尺寸标定</summary>
+<a href="#settings" class="settings-shortcut">尺寸标定 →</a>
+<p id="calibration-summary" class="hint">未标定 · 仅显示像素</p><p id="physical-size" class="hint"></p>
+<div id="image-meta" class="preview-meta">生成预览后显示图案尺寸与位置。</div>
+<p class="hint">输出 2560 × 1440 灰度 PNG。毫米读数需实测标定，标定不改变输出像素。</p></details></section>
+<aside class="inspector" aria-label="曝光与设备"><section class="panel exposure-panel" aria-label="曝光控制"><h2>曝光</h2>
+<div class="row"><div><label for="seconds">曝光时间（秒）</label><input id="seconds" type="number" min="0.1" max="120" step="0.1" value="10" required></div><div><label for="pwm">LED PWM（0–1023）</label><input id="pwm" type="number" min="0" max="1023" step="1" value="100" required></div></div>
+<label class="check"><input id="covered" type="checkbox" disabled><span id="covered-label">已核对当前预览与参数，关闭 UV 遮光罩，准备曝光</span></label>
+<div class="actions"><button id="start" class="start" disabled>开始曝光</button><button id="stop" class="stop" disabled>停止任务</button></div><p id="elapsed" class="hint">待机</p><p id="error" class="error" role="alert"></p><details><summary>运行日志</summary><pre id="log"></pre></details></section>
+<section class="panel diagnostic"><details id="diagnostic-details"><summary id="diagnostic-title">设备自检与连接</summary><p id="service" class="hint">服务连接中</p><button id="diagnose">运行自检（不曝光）</button><p class="hint" id="diagnostic-hint">检测启动、通信、复用和待机，结束后关闭投影控制器。SPI 仅检测接口打开；不验证光输出。</p><p id="hardware" class="hint">硬件未检测</p><pre id="checks"></pre></details></section></aside></div></main>
+<main id="settings-page" class="settings-layout" aria-label="设置" hidden>
+<div class="settings-intro"><h2 tabindex="-1" id="settings-heading">设置</h2><p class="hint">切换页面保留草稿，刷新页面会清除未保存的输入。</p><p id="settings-task-note" class="warning" hidden>任务正在运行，暂不能保存设置或修改网络。可使用顶部按钮停止任务。</p></div>
+<section class="panel" id="calibration-panel" aria-labelledby="calibration-title"><h2 id="calibration-title">尺寸标定</h2>
+<p id="cal-current" class="hint">正在读取当前标定…</p>
+<p class="hint">按提示投影、测量和复核，自动计算像素与毫米的关系。当前使用人工测量，无需相机。</p>
+<button id="cal-begin" disabled>开始手动标定</button>
+<div id="cal-wizard" class="calibration-wizard" aria-label="手动尺寸标定向导" hidden>
+<p id="cw-progress" class="wizard-progress" role="status" style="scroll-margin-top:80px"></p><h3 id="cw-title" tabindex="-1"></h3>
+<div id="cw-step-0">
+<p class="hint">固定实际曝光平面、投影距离及镜头并调焦。准备标尺／标定板，完成过程中不要移动光路。这里只标定 X/Y 比例，不校正透视或镜头畸变。</p>
+<label for="cw-name">标定名称</label><input id="cw-name" maxlength="80" required>
+<label for="cw-plane">曝光平面／光学配置</label><input id="cw-plane" maxlength="240" placeholder="记录测量位置、距离与镜头" required>
+<div class="row"><div><label for="cw-date">测量日期</label><input id="cw-date" type="date" required></div><div><label for="cw-tolerance">允许验证误差（%）</label><input id="cw-tolerance" type="number" min="0.01" max="10" step="any" value="1" required></div></div>
+<p class="hint">1% 仅为界面初值，不是计量标准；请按实验精度要求设置。名称、日期自动填写，实测数据不会预填。</p>
+</div>
+<div id="cw-projection" hidden>
+<p id="cw-target-description" class="hint"></p><img id="cw-image" class="wizard-target" alt="固定像素标定图，四角分别为 A、B、C、D" hidden>
+<div class="small-actions"><button id="cw-preview">重新生成预览</button><a id="cw-download" class="download" download="dlp-calibration.png" aria-disabled="true">下载标定 PNG</a></div>
+<p class="hint">测量 A→B（水平方向）、A→C（垂直方向）的十字中心距，不测线条边缘。必须测实际曝光平面，不是浏览器屏幕。也可下载 PNG，按原始 2560 × 1440 像素输出后人工测量。</p>
+<div class="row"><div><label for="cw-seconds">单次投影时间（秒）</label><input id="cw-seconds" type="number" min="0.1" max="120" step="0.1" required></div><div><label for="cw-pwm">标定投影 PWM（0–1023）</label><input id="cw-pwm" type="number" min="0" max="1023" step="1" required></div></div>
+<p class="warning">标定投影也会开启光源。按实验室 UV 操作规程遮光、防护，使用安全的测量方式，不直视或把手伸入光路。参数沿用已保存默认值，不代表安全剂量；到时停止，可随时手动停止。</p>
+<label class="check"><input id="cw-safe" type="checkbox"><span id="cw-safe-label">已核对图案和参数，现场已按 UV 规程做好遮光与防护</span></label>
+<div class="row"><button id="cw-project" disabled>投影当前标定图</button><button id="cw-stop" class="stop" disabled>停止投影</button></div>
+<p id="cw-task" class="hint" role="status"></p>
+</div>
+<div id="cw-step-1" hidden>
+<div class="row"><div><label for="cw-x-mm">A→B 实测距离（mm）</label><input id="cw-x-mm" type="number" min="0.000001" max="10000" step="any" required></div><div><label for="cw-y-mm">A→C 实测距离（mm）</label><input id="cw-y-mm" type="number" min="0.000001" max="10000" step="any" required></div></div>
+<label class="check"><input id="cw-measured" type="checkbox"><span id="cw-measured-label">确认来自当前标定图在实际曝光平面的人工测量</span></label>
+</div>
+<div id="cw-step-2" hidden>
+<p id="cw-expected" class="wizard-result"></p>
+<p class="hint">现在使用一张中心区域、间距较小的验证图。请重新投影并独立测量，不要直接抄写预期数值。</p>
+<div class="row"><div><label for="cw-vx-mm">验证 A→B 实测（mm）</label><input id="cw-vx-mm" type="number" min="0.000001" max="10000" step="any" required></div><div><label for="cw-vy-mm">验证 A→C 实测（mm）</label><input id="cw-vy-mm" type="number" min="0.000001" max="10000" step="any" required></div></div>
+<label class="check"><input id="cw-verified" type="checkbox"><span id="cw-verified-label">确认已经重新测量验证图，未沿用上一张图的测量值</span></label>
+</div>
+<div id="cw-step-3" hidden><p id="cw-report" class="wizard-result"></p><p id="cw-verdict" class="warning" role="status"></p><p class="hint">保存会替换当前标定，原图案与曝光参数不变；不自动投影。更换平面、距离或镜头后需重新标定。</p></div>
+<div id="cw-step-4" hidden><p id="cw-complete" class="wizard-result" role="status"></p></div>
+<p id="cw-message" class="error" role="alert"></p>
+<div class="wizard-nav"><button id="cw-back" hidden>上一步</button><button id="cw-next">下一步</button><button id="cw-save" hidden>保存并完成</button><button id="cw-finish" hidden>完成</button><button id="cw-cancel" class="wizard-cancel">退出，不保存</button></div>
+</div>
+<details id="cal-advanced" class="manual-calibration"><summary>高级：手动输入标定参数</summary>
+<p class="hint">测量实际曝光平面上两标记的中心距离，填写它们在最终输出图案中的像素间距。X、Y 分别标定；不要填入未经测量的示例数值。更换投影距离、镜头或平面后需重新标定。</p>
+<label for="cal-name">标定名称</label><input id="cal-name" maxlength="80" placeholder="例如：实验台 A · 焦平面">
+<label for="cal-plane">曝光平面／光学配置说明</label><input id="cal-plane" maxlength="240" placeholder="记录距离、镜头和测量位置">
+<label for="cal-date">测量日期</label><input id="cal-date" type="date">
+<div class="row"><div><label for="cal-x-px">水平标记间距（px）</label><input id="cal-x-px" type="number" min="1" max="2559" step="1" required></div><div><label for="cal-x-mm">水平实测距离（mm）</label><input id="cal-x-mm" type="number" min="0.000001" max="10000" step="any" required></div></div>
+<div class="row"><div><label for="cal-y-px">垂直标记间距（px）</label><input id="cal-y-px" type="number" min="1" max="1439" step="1" required></div><div><label for="cal-y-mm">垂直实测距离（mm）</label><input id="cal-y-mm" type="number" min="0.000001" max="10000" step="any" required></div></div>
+<p id="cal-draft" class="hint">填写后显示待保存系数；仅保存后应用。</p>
+<label class="check"><input id="cal-measured" type="checkbox">确认这些数值来自上述曝光平面的实测</label>
+<div class="actions"><button id="cal-save">保存并应用标定</button><button id="cal-clear">清除标定</button></div>
+<p class="hint">按全画布均匀比例换算，不校正透视、局部畸变或光学分辨率。原点是左上像素中心；仅记录一份当前标定。</p>
+<p id="cal-message" class="hint" role="status"></p></details></section>
+<section class="panel" id="settings-panel" aria-labelledby="defaults-title"><h2 id="defaults-title">默认参数</h2>
+<p id="settings-storage" class="hint">正在读取设置…</p><button id="settings-reload">重新加载设置</button>
+
+<div class="row"><div><label for="default-seconds">默认曝光时间（秒）</label><input id="default-seconds" type="number" min="0.1" max="120" step="0.1" value="10" required></div><div><label for="default-pwm">默认 PWM</label><input id="default-pwm" type="number" min="0" max="1023" step="1" value="100" required></div></div>
+<label for="default-poll">状态刷新间隔（毫秒）</label><input id="default-poll" type="number" min="1000" max="5000" step="100" value="1000" required>
+<div class="checks"><label><input id="default-auto" type="checkbox" checked>默认自动预览</label><label><input id="default-grid" type="checkbox">默认显示参考网格</label></div>
+<div class="actions"><button id="defaults-save">保存默认参数</button><button id="defaults-apply">应用已保存默认值到当前页面</button></div>
+<p class="hint">保存不改变当前曝光参数。应用时撤销曝光确认。曝光时间上限 120 秒、PWM 上限 1023、GPIO、端口及热点参数不在此处修改。</p>
+<p id="settings-message" class="hint" role="status"></p>
+</section>
+<section class="panel network-panel" aria-labelledby="network-title"><div class="toolbar"><h2 id="network-title">Wi-Fi 网络</h2><div class="small-actions"><button id="network-refresh" data-icon="refresh" aria-label="刷新网络状态" title="刷新网络状态">刷新</button></div></div>
+<div class="network-switch"><div><label for="hotspot-enabled">自身热点</label><p id="hotspot-status" class="hint" role="status">默认开启 · 状态未读取</p></div><input id="hotspot-enabled" type="checkbox" role="switch" aria-describedby="hotspot-status" checked disabled></div>
+<div class="network-switch"><div><label for="wifi-enabled">连接 Wi-Fi</label><p id="wifi-status" class="hint" role="status">默认开启 · 状态未读取</p></div><input id="wifi-enabled" type="checkbox" role="switch" aria-describedby="wifi-status" checked disabled></div>
+<p id="network-control-note" class="hint network-status" role="status">正在读取设置；开关表示保存的设置，不代表已连接。</p>
+<div class="small-actions"><button id="network-retry" hidden disabled>重试应用设置</button></div>
+<p id="network-info" class="hint network-status">刷新查看当前连接和 IP；不会自动搜索或连接网络。</p>
+<div class="network-section"><h3>默认 Wi-Fi</h3>
+<label for="wifi-profile">已保存网络</label><select id="wifi-profile" disabled><option value="">尚未读取</option></select>
+<p id="wifi-default-hint" class="hint">未指定时，保留树莓派已有的自动连接策略。</p>
+<label class="check"><input id="wifi-confirm" type="checkbox" disabled>确认更改网络，当前网页可能断线</label>
+<div class="row"><button id="wifi-default" disabled>设为默认</button><button id="wifi-connect" disabled>立即连接</button></div></div>
+<div class="network-section"><div class="toolbar"><h3>添加 Wi-Fi</h3><div class="small-actions"><button id="wifi-scan" disabled>搜索 Wi-Fi</button></div></div>
+<label for="wifi-scan-results">附近网络</label><select id="wifi-scan-results" disabled><option value="">点击搜索，或在下方手动输入</option></select>
+<p id="wifi-scan-message" class="hint" role="status"></p>
+<p class="hint" id="wifi-add-hint">打开“连接 Wi-Fi”后，可搜索网络或手动输入名称。</p>
+<p id="wifi-transport-warning" class="warning" role="status" hidden></p>
+<div class="row"><div><label for="wifi-ssid">网络名称（SSID）</label><input id="wifi-ssid" maxlength="32" autocomplete="off" placeholder="输入 Wi-Fi 名称" disabled></div><div><label for="wifi-security">安全类型</label><select id="wifi-security" disabled><option value="wpa-psk">WPA2 个人网络</option><option value="sae">WPA3 个人网络</option><option value="open">开放网络（无密码）</option></select></div></div>
+<label for="wifi-password">Wi-Fi 密码</label><input id="wifi-password" type="password" maxlength="64" autocomplete="new-password" placeholder="8–63 位可打印英文字符" disabled>
+<div class="checks"><label><input id="wifi-hidden" type="checkbox" disabled>隐藏 SSID</label><label><input id="wifi-autoconnect" type="checkbox" checked disabled>开机自动连接</label></div>
+<p class="hint">支持个人密码 Wi-Fi；暂不支持需要用户名／证书的校园网和企业认证。密码交给树莓派 NetworkManager 保存，不写入项目设置或日志。</p>
+<label class="check"><input id="wifi-add-confirm" type="checkbox" disabled>确认保存新网络并尝试连接；当前网页可能断线，我已准备恢复入口</label>
+<button id="wifi-add" disabled>添加并连接</button><p id="wifi-add-message" class="hint" role="status"></p></div>
+<p class="hint">热点与 Wi-Fi 可同时开启。关闭两者可能失去无线访问；请准备有线网络或本地终端。运行曝光或自检时禁止修改网络。</p>
+<p id="network-message" class="hint" role="status"></p></section>
+<section class="panel" aria-labelledby="ota-title"><div class="toolbar"><h2 id="ota-title">软件更新</h2><span id="ota-version" class="hint">正在读取版本…</span></div>
+<p class="hint">来源：Howardhuang98 / elegoo-mars-4-dlp-controller · GitHub 正式发布</p>
+<p id="ota-status" class="hint" role="status" aria-live="polite">点击检查更新，不会自动安装。</p>
+<p id="ota-note" class="hint">保留标定和网络设置。安装时暂停使用、短暂断线，请勿断电。</p>
+<div class="actions"><button id="ota-check" disabled>检查更新</button><button id="ota-install" disabled>安装更新</button><button id="ota-reload" hidden>刷新页面</button></div>
+<p id="ota-message" class="warning" role="alert"></p>
+<details><summary>版本说明</summary><pre id="ota-notes" style="white-space:pre-wrap;overflow-wrap:anywhere">尚未检查</pre></details>
+</section>
+</main>
 <script>
-const token='__TOKEN__',el=id=>document.getElementById(id);let busy=false,connected=false,previewURL;
-function buttons(){el('start').disabled=busy||!connected||!el('covered').checked;el('stop').disabled=!busy;el('diagnose').disabled=busy||!connected;for(const id of ['source','file','seconds','pwm','preview'])el(id).disabled=busy}
-async function data(){let image=null;if(el('source').value==='upload'){const f=el('file').files[0];if(!f)throw Error('请先选择图片');if(f.size>8000000)throw Error('图片文件不得超过 8 MB');image=await new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(r.result.split(',')[1]);r.onerror=reject;r.readAsDataURL(f)})}return{image,seconds:Number(el('seconds').value),pwm:Number(el('pwm').value)}}
-async function post(path,payload){const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json','X-Control-Token':token},body:JSON.stringify(payload)});if(!r.ok)throw Error((await r.json()).error);return r}
-async function preview(){const r=await post('/api/preview',await data());if(previewURL)URL.revokeObjectURL(previewURL);previewURL=URL.createObjectURL(await r.blob());el('image').src=previewURL}
-async function run(fn){el('error').textContent='';try{await fn()}catch(e){el('error').textContent=e.message}}
-el('source').onchange=()=>{el('file').hidden=el('source').value!=='upload';if(el('source').value==='test')run(preview)};
-el('file').onchange=()=>run(preview);el('preview').onclick=()=>run(preview);el('covered').onchange=buttons;
-el('start').onclick=()=>run(async()=>{busy=true;buttons();try{await post('/api/start',await data())}finally{await poll()}});
-el('diagnose').onclick=()=>run(async()=>{busy=true;buttons();try{await post('/api/diagnose',{})}finally{await poll()}});
-el('stop').onclick=()=>run(async()=>{await post('/api/stop',{});await poll()});
-async function poll(){try{const r=await fetch('/api/status');if(!r.ok)throw Error();const s=await r.json();connected=true;busy=s.active;el('state').textContent=s.phase;el('service').textContent='服务在线';const h=s.hardware;el('hardware').textContent=s.active?(s.task_kind==='diagnostic'?'硬件自检中…':'曝光任务进行中'):h?((h.ok?'最近自检通过（检测后已关闭，非实时就绪）':'硬件自检失败')+(h.checked_at?' · '+new Date(h.checked_at).toLocaleString():'')):'硬件未检测';el('checks').textContent=h?[h.startup_seconds!=null?'启动耗时：'+h.startup_seconds+' 秒':'',...Object.entries(h.checks||{}).map(([k,v])=>k+'：'+v),h.error||''].filter(Boolean).join('\n'):'';el('elapsed').textContent=s.task_kind==='diagnostic'?(s.active?'自检已运行 '+s.elapsed+' 秒':'自检结束，投影控制器已关闭'):s.active?`任务已运行 ${s.elapsed} 秒 · 设定曝光 ${s.seconds} 秒（含初始化时间）`:'曝光结束后自动关闭并返回待机';el('log').textContent=s.log}catch(e){connected=false;el('state').textContent='连接中断';el('service').textContent='服务离线';el('hardware').textContent='连接中断，硬件状态未知'}buttons()}
-run(preview);poll();setInterval(poll,1000);
-</script></html>
+// Local line icons: no font, CDN, or external asset dependency.
+const toolIcons={
+    pattern:'<rect x="3" y="3" width="18" height="18" rx="1"/><path d="M9 3v18M15 3v18M3 9h18M3 15h18"/>',
+    upload:'<path d="M12 16V3m-4 4 4-4 4 4M4 15v5h16v-5"/>',
+    sliders:'<path d="M4 7h7m4 0h5M4 17h3m4 0h9"/><circle cx="13" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
+    tone:'<path d="M3 19h18M5 16v-4m4 4V8m4 8V4m4 12V9m4 7v-5"/>',
+    move:'<path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/>',
+    rotate:'<path d="M20 10a8 8 0 1 0-2 8M20 4v6h-6"/><circle cx="12" cy="12" r="1"/>',
+    scale:'<rect x="4" y="9" width="11" height="11" rx="1"/><path d="M10 14 20 4m-6 0h6v6"/>',
+    center:'<rect x="5" y="5" width="14" height="14" rx="1"/><path d="M12 2v5m0 10v5M2 12h5m10 0h5"/><circle cx="12" cy="12" r="2"/>',
+    minus:'<path d="M5 12h14"/>',plus:'<path d="M5 12h14M12 5v14"/>',
+    'rotate-left':'<path d="M4 10a8 8 0 1 1 2 8M4 4v6h6"/>',
+    'rotate-right':'<path d="M20 10a8 8 0 1 0-2 8M20 4v6h-6"/>',
+    'flip-x':'<path d="M12 3v18" stroke-dasharray="2 3"/><path d="m8 6-6 12h6Zm8 0 6 12h-6Z"/>',
+    'flip-y':'<path d="M3 12h18" stroke-dasharray="2 3"/><path d="m6 8 12-6v6Zm0 8 12 6v-6Z"/>',
+    invert:'<circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18Z" fill="currentColor" stroke="none"/>',
+    binary:'<rect x="3" y="4" width="18" height="16" rx="1"/><path d="M12 4h9v16h-9Z" fill="currentColor" stroke="none"/>',
+    fit:'<path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5"/><rect x="7" y="8" width="10" height="8" rx="1"/>',
+    reset:'<path d="M4 10a8 8 0 1 1 2 8M4 4v6h6M12 8v5l3 2"/>',
+    refresh:'<path d="M20 9a8 8 0 0 0-14-4L3 8m0-5v5h5M4 15a8 8 0 0 0 14 4l3-3m0 5v-5h-5"/>',
+    download:'<path d="M12 3v13m-4-4 4 4 4-4M4 17v4h16v-4"/>'
+};
+function initToolIcons(){
+    for(const button of document.querySelectorAll('[data-icon]')){
+        const shape=toolIcons[button.dataset.icon];if(!shape)continue;
+        button.classList.add('icon-button');
+        button.dataset.tooltip=button.getAttribute('title')||button.getAttribute('aria-label');
+        button.innerHTML=`<svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">${shape}</svg>`;
+    }
+}
+initToolIcons();
+const token='__TOKEN__',el=id=>document.getElementById(id),simulation=document.documentElement.dataset.mode==='simulation';
+const numericFields=['scale','rotation','x','y','threshold','pattern_step','line_width'],flagFields=['fit','flip_x','flip_y','invert','binary'];
+const editFields=['source','file',...numericFields,...flagFields],moveFields=['move-left','move-up','move-down','move-right','nudge-step'];
+let busy=false,connected=false,submitting=false,previewURL=null,revision=0,previewRevision=-1,previewPayload=null,previewMeta=null;
+let otaState=null,otaInitialVersion=null,otaInitialInstance=null,otaRefreshNeeded=false,otaRequestPending=false;
+let rendering=false,queued=false,previewTimer=null,polling=false,fileCache=null,filePromise=null,statusEpoch=0;
+let savedSettings=null,settingsPending=false,networkState=null,pollTimer=null;
+let calibrationWizard=null;
+const calibrationInputs=['cw-name','cw-plane','cw-date','cw-tolerance','cw-seconds','cw-pwm','cw-safe','cw-x-mm','cw-y-mm','cw-measured','cw-vx-mm','cw-vy-mm','cw-verified'];
+let importedFile=null,gesture=null,gestureMode='move';
+if(simulation){document.title='[模拟] '+document.title;el('simulation-notice').hidden=false;el('start').textContent='开始模拟曝光';el('stop').textContent='停止模拟任务';el('diagnose').textContent='运行模拟自检';el('diagnostic-title').textContent='模拟自检与连接';el('diagnostic-hint').textContent='演示自检过程与结果，不访问 GPIO、I²C、SPI 或光源。';el('covered-label').textContent='已核对当前预览与参数，我知道这是模拟';el('hardware').textContent='未连接硬件';el('elapsed').textContent='模拟待机';}
+function fresh(){return previewRevision===revision&&previewPayload!==null&&previewMeta!==null;}
+function buttons(){const locked=busy||submitting||settingsPending||Boolean(gesture)||(typeof otaLocked==='function'&&otaLocked());for(const id of [...editFields,...moveFields,'reset','seconds','pwm'])el(id).disabled=locked;el('threshold').disabled=locked||!el('binary').checked;el('start').disabled=locked||!connected||rendering||!fresh()||!el('covered').checked;el('stop').disabled=!busy||submitting;el('global-stop').disabled=el('stop').disabled;el('settings-task-note').hidden=!busy;el('diagnose').disabled=locked||!connected;el('preview').disabled=locked||rendering;el('covered').disabled=locked||!fresh()||rendering;el('download').setAttribute('aria-disabled',String(!fresh()||rendering));el('download').tabIndex=fresh()&&!rendering?0:-1;for(const id of ['cal-save','cal-clear','defaults-save','defaults-apply','settings-reload','network-refresh'])el(id).disabled=locked||!connected;el('wifi-connect').disabled=locked||!connected||!networkState?.can_connect||!el('wifi-profile').value||!el('wifi-confirm').checked;wifiButtons(locked);syncDrawingTools(locked);if(typeof syncCalibrationWizard==='function')syncCalibrationWizard();if(typeof syncOTAButtons==='function')syncOTAButtons();}
+function wifiButtons(locked){
+    const unavailable=locked||!connected,disabled=unavailable||!networkState?.can_add;
+    for(const id of ['wifi-ssid','wifi-security','wifi-password','wifi-hidden','wifi-autoconnect','wifi-add-confirm'])el(id).disabled=disabled;
+    el('wifi-password').disabled=disabled||el('wifi-security').value==='open';
+    el('wifi-add').disabled=disabled||!el('wifi-ssid').value.trim()||!el('wifi-add-confirm').checked;
+    for(const id of ['hotspot-enabled','wifi-enabled','network-retry'])el(id).disabled=unavailable||!networkState?.can_configure;
+    el('wifi-scan').disabled=unavailable||!networkState?.can_scan;
+    el('wifi-scan-results').disabled=el('wifi-scan').disabled||el('wifi-scan-results').children.length<2;
+    el('wifi-profile').disabled=unavailable||!(networkState?.can_connect||networkState?.can_configure);
+    el('wifi-confirm').disabled=el('wifi-profile').disabled||!el('wifi-profile').value;
+    el('wifi-default').disabled=unavailable||!networkState?.can_configure||!el('wifi-profile').value||!el('wifi-confirm').checked;
+    el('wifi-connect').disabled=unavailable||!networkState?.can_connect||!el('wifi-profile').value||!el('wifi-confirm').checked;
+}
+// Toolbar actions use the same parameter fields and preview invalidation as precise editing.
+const drawingButtons=Array.from(document.querySelectorAll('[data-action],[data-toggle],[data-pattern]'));
+function syncDrawingTools(locked){
+    for(const button of document.querySelectorAll('button[data-gesture]'))button.disabled=locked;
+    for(const button of drawingButtons)button.disabled=locked;
+    el('tool-upload').disabled=locked;el('tool-step').disabled=locked;
+    for(const button of drawingButtons){
+        if(button.dataset.toggle)button.setAttribute('aria-pressed',String(el(button.dataset.toggle).checked));
+        if(button.dataset.pattern)button.setAttribute('aria-pressed',String(el('source').value===button.dataset.pattern));
+    }
+    el('tool-step').value=el('nudge-step').value;
+    el('tool-readout').textContent=`${el('source').selectedOptions[0].textContent}  /  ${el('scale').value}%  /  ${el('rotation').value}°  /  X ${el('x').value}  Y ${el('y').value}`;
+}
+function openToolOptions(name){
+    for(const section of ['source','transform','tone'])el('options-'+section).hidden=section!==name;
+    el('tool-options').hidden=!name;
+    for(const button of document.querySelectorAll('[data-options]'))button.setAttribute('aria-expanded',String(button.dataset.options===name));
+}
+for(const button of document.querySelectorAll('[data-options]'))button.onclick=()=>openToolOptions(button.getAttribute('aria-expanded')==='true'?null:button.dataset.options);
+const patternIcons={test:'▦',upload:'↥',checkerboard:'▦',grid:'▤',cross:'＋',stripes:'▥',dots:'⠿',white:'□',black:'■'};
+for(const option of el('source').options){
+    if(option.value==='upload')continue;
+    const button=document.createElement('button'),icon=document.createElement('span'),label=document.createElement('span');
+    button.dataset.pattern=option.value;button.setAttribute('aria-pressed','false');icon.className='pattern-icon';icon.setAttribute('aria-hidden','true');icon.textContent=patternIcons[option.value];label.textContent=option.textContent;button.append(icon,label);
+    button.onclick=()=>{if(busy||submitting||settingsPending||gesture)return;el('source').value=option.value;sourceVisibility();invalidate();};
+    document.querySelector('.pattern-palette').append(button);drawingButtons.push(button);
+}
+function drawingAction(action){
+    if(busy||submitting||settingsPending)return;
+    const change=(id,value)=>{el(id).value=Math.min(Number(el(id).max),Math.max(Number(el(id).min),Math.round(value*10)/10));};
+    const step=Number(el('nudge-step').value);
+    if(action==='left'||action==='right')change('x',numeric('x')+(action==='left'?-step:step));
+    else if(action==='up'||action==='down')change('y',numeric('y')+(action==='up'?-step:step));
+    else if(action==='center'){el('x').value=0;el('y').value=0;}
+    else if(action==='smaller'||action==='larger')change('scale',numeric('scale')+(action==='smaller'?-10:10));
+    else if(action==='rotate-left'||action==='rotate-right'){
+        const angle=numeric('rotation')+(action==='rotate-left'?-90:90);
+        el('rotation').value=Math.round((((angle+180)%360+360)%360-180)*10)/10;
+    }else return;
+    invalidate();
+}
+for(const button of drawingButtons){
+    if(button.dataset.action)button.onclick=()=>run(async()=>drawingAction(button.dataset.action));
+    if(button.dataset.toggle)button.onclick=()=>{if(busy||submitting||settingsPending)return;const field=el(button.dataset.toggle);field.checked=!field.checked;invalidate();};
+}
+el('tool-step').onchange=()=>{el('nudge-step').value=el('tool-step').value;};
+el('nudge-step').onchange=()=>{el('tool-step').value=el('nudge-step').value;};
+el('tool-upload').onclick=()=>{if(busy||submitting||settingsPending)return;openToolOptions('source');el('file').click();};
+function acceptImport(file){
+    if(busy||submitting||settingsPending||gesture)return;
+    if(!file||file.size===0||file.size>8000000){el('import-message').textContent='请选择非空图片，单个文件不能超过 8 MB。原图案未改变。';return;}
+    importedFile=file;fileCache=null;filePromise=null;el('source').value='upload';
+    for(const [id,value] of Object.entries({scale:100,rotation:0,x:0,y:0,threshold:128}))el(id).value=value;
+    for(const id of flagFields)el(id).checked=id==='fit';
+    el('import-message').textContent=`已选择 ${file.name}（${(file.size/1000000).toFixed(2)} MB）· 已重置变换及灰度、开启适配；正在验证格式。`;
+    sourceVisibility();invalidate();preview();
+}
+el('file').addEventListener('change',()=>{if(el('file').files.length)acceptImport(el('file').files[0]);});
+const interactionCanvas=el('preview-wrap');
+interactionCanvas.addEventListener('dragover',event=>{if(Array.from(event.dataTransfer.types).includes('Files')){event.preventDefault();event.dataTransfer.dropEffect=busy||submitting||settingsPending?'none':'copy';interactionCanvas.classList.add('drop-ready');}});
+interactionCanvas.addEventListener('dragleave',()=>interactionCanvas.classList.remove('drop-ready'));
+interactionCanvas.addEventListener('drop',event=>{event.preventDefault();interactionCanvas.classList.remove('drop-ready');if(event.dataTransfer.files.length!==1){el('import-message').textContent='每次请拖入一张图片。';return;}acceptImport(event.dataTransfer.files[0]);});
+// Prevent a missed file drop elsewhere from navigating away and losing the editor.
+for(const name of ['dragover','drop'])document.addEventListener(name,event=>{if(Array.from(event.dataTransfer?.types||[]).includes('Files'))event.preventDefault();});
+
+function sourceVisibility(){const source=el('source').value;el('file').hidden=el('file-label').hidden=source!=='upload';el('pattern-options').hidden=!['checkerboard','grid','cross','stripes','dots'].includes(source);}
+function invalidate(){revision++;el('covered').checked=false;el('preview-wrap').classList.add('stale');el('preview-state').textContent='参数已变更 · 等待预览';el('preview-state').classList.remove('ready');clearPreviewError();el('image-meta').textContent='当前显示为旧预览，请更新后再使用。';el('image-warning').hidden=true;el('download').removeAttribute('href');clearTimeout(previewTimer);if(rendering)queued=true;if(el('auto-preview').checked&&!gesture)previewTimer=setTimeout(preview,400);updatePhysicalSize();buttons();}
+function numeric(id){if(!el(id).checkValidity()||!Number.isFinite(el(id).valueAsNumber))throw Error('请检查参数：'+(document.querySelector(`label[for="${id}"]`)?.textContent||id));return el(id).valueAsNumber;}
+async function imageData(){if(el('source').value!=='upload')return null;const file=importedFile||el('file').files[0];if(!file)throw Error('请先选择图片');if(file.size>8000000)throw Error('图片文件不得超过 8 MB');if(file!==fileCache){fileCache=file;filePromise=new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result.split(',')[1]);reader.onerror=()=>reject(Error('无法读取图片'));reader.readAsDataURL(file);});}return filePromise;}
+async function data(){const payload={source:el('source').value,editor:{}};for(const id of numericFields)payload.editor[id]=numeric(id);for(const id of flagFields)payload.editor[id]=el(id).checked;payload.image=await imageData();return payload;}
+async function post(path,payload){const response=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json','X-Control-Token':token},body:JSON.stringify(payload)});if(!response.ok){let message='请求失败（'+response.status+'）';try{message=(await response.json()).error||message;}catch{}throw Error(message);}return response;}
+function previewFailureInfo(error){
+    const reason=error?.message||'服务未返回具体原因，请检查连接后重试。';
+    let category='请查看原因',hint='根据原因修改参数后点击“更新预览”。当前画布可能仍是旧图，不可用于曝光。';
+    if(/超出 2560.?1440/.test(reason)){
+        category='图案超出画布';
+        hint='当前版本支持自由越界；若仍出现此错误，请重启旧版控制服务。也可暂时点击“居中”或“缩小”恢复预览。';
+    }else if(/过大|8 MB|1600 万|8192/.test(reason)){
+        category='图片或变换过大';hint='文件需 ≤ 8 MB、源图及变换结果 ≤ 1600 万像素且最长边 ≤ 8192。请缩小原文件或降低缩放比例；允许裁剪不能解除内存限制。';
+    }else if(/请先选择图片/.test(reason)){
+        category='尚未选择图片';hint='点击“导入图片”，或将一个支持的图片文件拖入画布。';
+    }else if(/格式|解码|无法识别|损坏|浮点|16 位/.test(reason)){
+        category='图片无法解码';hint='请按原始原因检查格式、灰度位深或文件完整性；必要时重新导出为 8 位 PNG 后导入。';
+    }else if(/Failed to fetch|fetch failed|NetworkError|Load failed|网络|连接/i.test(reason)){
+        category='无法连接预览服务';hint='请检查本机模拟服务／树莓派连接是否在线，然后点击“更新预览”。切换网络后可能需要重新连接。';
+    }else if(/刷新页面|403/.test(reason)){
+        category='页面令牌失效';hint='服务可能已重启。请先记录参数并保留原始图片，再刷新页面重新导入；刷新会丢失未保存内容。';
+    }else if(/请检查参数|必须为|线宽不得/.test(reason)){
+        category='参数不合法';hint='展开“图案”“精确变换”或“灰度设置”，按原始原因修正数值，再更新预览。';
+    }
+    return {reason,category,hint};
+}
+function clearPreviewError(){
+    el('preview-feedback').hidden=true;el('preview-error').textContent='';el('preview-recovery').textContent='';
+    el('preview-state').removeAttribute('title');
+}
+function showPreviewError(error){
+    const info=previewFailureInfo(error);
+    el('preview-feedback').hidden=false;el('preview-error').textContent='原因：'+info.reason;
+    el('preview-recovery').textContent='建议：'+info.hint;
+    el('preview-state').textContent='预览失败：'+info.category+' · 禁止曝光';
+    el('preview-state').setAttribute('title',info.reason);el('preview-state').classList.remove('ready');
+}
+async function preview(){
+    clearTimeout(previewTimer);if(busy||submitting||gesture)return;if(rendering){queued=true;return;}rendering=true;queued=false;const current=revision;
+    el('covered').checked=false;el('preview-state').textContent='正在生成预览…';clearPreviewError();buttons();
+    try{
+        const payload=await data();if(current!==revision)return;
+        const response=await post('/api/preview',payload),meta=JSON.parse(response.headers.get('X-Image-Meta')||'null');
+        if(!meta||!meta.sha256)throw Error('服务不支持图案编辑器，请同步更新 Python 服务并重启');
+        const blob=await response.blob();if(current!==revision)return;
+        const url=URL.createObjectURL(blob),old=previewURL;previewURL=url;el('image').src=url;
+        try{await el('image').decode();}catch{URL.revokeObjectURL(url);throw Error('预览图像无法显示');}
+        if(old)URL.revokeObjectURL(old);if(current!==revision)return;
+        previewPayload=payload;previewMeta=meta;previewRevision=current;el('preview-wrap').classList.remove('stale');el('preview-state').textContent=meta.clipped?'预览已更新 · 画布外内容不投影':'预览已更新';el('preview-state').classList.add('ready');
+        updatePhysicalSize();
+        el('image-meta').textContent=`原图 ${meta.source_size.join(' × ')} → 变换后 ${meta.transformed_size.join(' × ')} px · 左上角 (${meta.origin.join(', ')}) · 非黑像素 ${meta.lit_percent}% · 校验 ${meta.sha256.slice(0,12)}`;
+        const warnings=[...(meta.import_info?.notes||[])];if(meta.import_info)el('import-message').textContent=`已导入 ${importedFile?.name||el('file').files[0]?.name||'图片'} · ${meta.import_info.format} / ${meta.import_info.mode} · ${meta.source_size.join(' × ')} px。${meta.import_info.notes.join(' ')}`;if(meta.lit_pixels===0)warnings.push('画布内没有非黑像素；若图案已移出画布，可拖回或点击“居中”。');if(meta.lit_percent>80)warnings.push('注意：超过 80% 画布为非黑像素，请核对反相、阈值与曝光参数。');el('image-warning').textContent=warnings.join(' ');el('image-warning').hidden=warnings.length===0;el('download').href=url;
+    }catch(error){if(current===revision){previewRevision=-1;el('preview-wrap').classList.add('stale');showPreviewError(error);el('download').removeAttribute('href');}}
+    finally{rendering=false;buttons();if(queued&&el('auto-preview').checked){queued=false;preview();}}
+}
+async function run(fn){el('error').textContent='';el('global-error').hidden=true;try{await fn();}catch(error){el('error').textContent=error.message;el('global-error').textContent=error.message;el('global-error').hidden=false;}}
+for(const id of editFields.filter(id=>id!=='file'))el(id).addEventListener(el(id).type==='number'?'input':'change',()=>{sourceVisibility();invalidate();});
+el('auto-preview').onchange=()=>{clearTimeout(previewTimer);if(el('auto-preview').checked&&!fresh())preview();};el('show-grid').onchange=()=>{el('overlay').hidden=!el('show-grid').checked;};el('preview').onclick=preview;el('covered').onchange=buttons;
+for(const id of ['seconds','pwm'])el(id).oninput=()=>{el('covered').checked=false;buttons();};
+el('reset').onclick=()=>{const defaults={scale:100,rotation:0,x:0,y:0,threshold:128,pattern_step:128,line_width:4};for(const [key,value] of Object.entries(defaults))el(key).value=value;for(const id of flagFields)el(id).checked=false;invalidate();};
+for(const [id,axis,direction] of [['move-left','x',-1],['move-right','x',1],['move-up','y',-1],['move-down','y',1]])el(id).onclick=()=>run(async()=>{const input=el(axis),value=numeric(axis)+direction*Number(el('nudge-step').value);input.value=Math.max(Number(input.min),Math.min(Number(input.max),value));invalidate();});
+el('preview-wrap').onpointermove=event=>{const rect=el('preview-wrap').getBoundingClientRect(),x=Math.min(2559,Math.max(0,Math.floor((event.clientX-rect.left)*2560/rect.width))),y=Math.min(1439,Math.max(0,Math.floor((event.clientY-rect.top)*1440/rect.height))),c=savedSettings?.calibration;el('cursor').textContent=el('axis-unit').value==='mm'&&c?`X: ${(x*c.sx).toFixed(3)} mm · Y: ${(y*c.sy).toFixed(3)} mm`:`X: ${x} px · Y: ${y} px`;};el('preview-wrap').onpointerleave=()=>{el('cursor').textContent='坐标：—';};
+// Gesture calculations are in output-pixel coordinates, independent of browser size.
+function gestureValues(start,dx,dy,mode,shift){
+    const clamp=(value,min,max)=>Math.min(max,Math.max(min,value));
+    if(mode==='move'){
+        if(shift){if(Math.abs(dx)>=Math.abs(dy))dy=0;else dx=0;}
+        return {x:clamp(Math.round(start.x+dx),-2560,2560),y:clamp(Math.round(start.y+dy),-1440,1440)};
+    }
+    if(mode==='rotate'){
+        let angle=start.rotation+dx*0.15;
+        if(shift)angle=Math.round(angle/15)*15;
+        return {rotation:Math.round((((angle+180)%360+360)%360-180)*10)/10};
+    }
+    let scale=clamp(start.scale*Math.exp(-dy/600),1,400);
+    if(shift)scale=clamp(Math.round(scale/5)*5,1,400);
+    return {scale:Math.round(scale*10)/10};
+}
+for(const button of document.querySelectorAll('button[data-gesture]'))button.onclick=()=>{
+    if(gesture)return;gestureMode=button.dataset.gesture;interactionCanvas.dataset.gesture=gestureMode;
+    for(const item of document.querySelectorAll('button[data-gesture]'))item.setAttribute('aria-pressed',String(item===button));
+    el('gesture-hint').textContent={move:'按住画布拖动图案；Shift 锁定主方向，Esc 取消。',rotate:'按住画布左右拖动旋转；Shift 吸附 15°，Esc 取消。',scale:'按住画布向上拖动放大、向下缩小；Shift 吸附 5%，Esc 取消。'}[gestureMode];
+};
+interactionCanvas.addEventListener('pointerdown',event=>{
+    if(event.button!==0||!event.isPrimary||gesture||busy||submitting||settingsPending||rendering||!connected)return;
+    if(!fresh()){if(!el('preview-error').textContent)showPreviewError(new Error('请先生成有效预览，再拖动。'));return;}
+    event.preventDefault();interactionCanvas.focus({preventScroll:true});
+    const rect=interactionCanvas.getBoundingClientRect(),start={};
+    for(const id of ['x','y','scale','rotation'])start[id]=numeric(id);
+    gesture={id:event.pointerId,start,clientX:event.clientX,clientY:event.clientY,width:rect.width,height:rect.height,changed:false};
+    interactionCanvas.setPointerCapture(event.pointerId);
+    const cx=previewMeta.origin[0]+previewMeta.transformed_size[0]/2,cy=previewMeta.origin[1]+previewMeta.transformed_size[1]/2;
+    el('image').style.transformOrigin=`${cx/2560*100}% ${cy/1440*100}%`;
+    el('covered').checked=false;buttons();
+});
+interactionCanvas.addEventListener('pointermove',event=>{
+    const g=gesture;if(!g||event.pointerId!==g.id)return;
+    if(busy||submitting||settingsPending||!connected){finishGesture(true);return;}
+    const dx=(event.clientX-g.clientX)*2560/g.width,dy=(event.clientY-g.clientY)*1440/g.height;
+    const values=gestureValues(g.start,dx,dy,gestureMode,event.shiftKey);
+    if(!Object.entries(values).some(([id,value])=>Number(el(id).value)!==value))return;
+    for(const [id,value] of Object.entries(values))el(id).value=value;
+    g.changed=true;invalidate();interactionCanvas.classList.add('dragging');
+    el('image').style.transform=`translate(${(Number(el('x').value)-g.start.x)*g.width/2560}px,${(Number(el('y').value)-g.start.y)*g.height/1440}px) rotate(${Number(el('rotation').value)-g.start.rotation}deg) scale(${Number(el('scale').value)/g.start.scale})`;
+    el('preview-state').textContent='拖动中 · 临时示意，禁止曝光';
+});
+function finishGesture(cancel=false){
+    const g=gesture;if(!g)return;gesture=null;
+    if(interactionCanvas.hasPointerCapture(g.id))interactionCanvas.releasePointerCapture(g.id);
+    interactionCanvas.classList.remove('dragging');el('image').style.transform='';el('image').style.transformOrigin='';
+    if(cancel&&g.changed)for(const [id,value] of Object.entries(g.start))el(id).value=value;
+    if(g.changed){invalidate();if(!busy&&!submitting&&!settingsPending)preview();}
+    buttons();
+}
+interactionCanvas.addEventListener('pointerup',event=>{if(gesture?.id===event.pointerId)finishGesture();});
+interactionCanvas.addEventListener('pointercancel',event=>{if(gesture?.id===event.pointerId)finishGesture(true);});
+interactionCanvas.addEventListener('lostpointercapture',event=>{if(gesture?.id===event.pointerId)finishGesture(true);});
+document.addEventListener('keydown',event=>{if(event.key==='Escape'&&gesture){event.preventDefault();finishGesture(true);}});
+window.addEventListener('blur',()=>finishGesture(true));
+el('start').onclick=()=>run(async()=>{if(gesture||!fresh()||rendering||!el('covered').checked)throw Error('请更新预览并确认');const payload={...previewPayload,seconds:numeric('seconds'),pwm:numeric('pwm'),expected_image_sha256:previewMeta.sha256};submitting=true;statusEpoch++;buttons();try{const response=await post('/api/start',payload);busy=(await response.json()).active;el('covered').checked=false;}finally{submitting=false;await poll();buttons();}});
+el('diagnose').onclick=()=>run(async()=>{submitting=true;statusEpoch++;el('diagnostic-details').open=true;buttons();try{const response=await post('/api/diagnose',{});busy=(await response.json()).active;}finally{submitting=false;await poll();buttons();}});
+el('global-stop').onclick=()=>el('stop').click();
+el('stop').onclick=()=>run(async()=>{statusEpoch++;const response=await post('/api/stop',{});busy=(await response.json()).active;await poll();buttons();});
+async function poll(){
+    if(polling)return;polling=true;const epoch=statusEpoch;
+    try{const response=await fetch('/api/status');if(!response.ok)throw Error('服务状态请求失败');const s=await response.json();if(epoch!==statusEpoch)return;if(Boolean(s.simulation)!==simulation)throw Error('服务模式不匹配，请刷新');connected=true;busy=s.active;el('state').textContent=s.phase;el('service').textContent=simulation?'本机模拟服务在线 · 无硬件连接':'服务在线（不等于硬件就绪）';const h=s.hardware;
+        if(simulation){el('hardware').textContent=s.active?'模拟任务进行中 · 未访问硬件':h?'模拟自检通过 · 不代表真实硬件通过':'未连接硬件';el('elapsed').textContent=s.active?(s.task_kind==='diagnostic'?`模拟自检已运行 ${s.elapsed} 秒`:`模拟任务 ${s.elapsed} 秒 · 设定曝光 ${s.seconds} 秒`+(s.phase==='模拟曝光中'?` · 剩余 ${s.remaining} 秒`:'')):s.phase+' · 无实际光输出';}
+        else{el('hardware').textContent=s.active?(s.task_kind==='diagnostic'?'硬件自检中…':'曝光任务进行中'):h?((h.ok?'最近自检通过（非实时就绪）':'硬件自检失败')+(h.checked_at?' · '+new Date(h.checked_at).toLocaleString():'')):'硬件未检测';el('elapsed').textContent=s.active?(s.task_kind==='diagnostic'?`自检已运行 ${s.elapsed} 秒`:`任务已运行 ${s.elapsed} 秒 · 设定曝光 ${s.seconds} 秒（耗时含初始化）`):s.phase+' · 软件状态不等于独立关光确认';}
+        el('checks').textContent=h?[h.startup_seconds!=null?'启动耗时：'+h.startup_seconds+' 秒':'',...Object.entries(h.checks||{}).map(([key,value])=>key+'：'+value),h.error||''].filter(Boolean).join('\n'):'';el('log').textContent=s.log;
+        if(typeof renderOTA==='function'&&s.ota)renderOTA(s.ota);
+    }catch(error){connected=false;el('state').textContent='连接中断';el('service').textContent=error.message||'服务离线';el('hardware').textContent=simulation?'模拟连接中断 · 未连接硬件':'连接中断，硬件状态未知';}
+    finally{polling=false;if(gesture&&(busy||submitting||settingsPending||!connected))finishGesture(true);buttons();}
+}
+function drawCoordinateAxes(){
+    const c=savedSettings?.calibration,mm=el('axis-unit').value==='mm'&&c,unit=mm?'mm':'px';
+    el('axis-x').replaceChildren();el('axis-y').replaceChildren();
+    const title=document.createElement('span');title.className='axis-title';title.textContent=`X (${unit}) →`;el('axis-x').append(title);
+    el('axis-y-title').textContent=`Y (${unit}) ↓`;
+    el('coordinate-end').textContent=mm?`${(2559*c.sx).toFixed(2)}, ${(1439*c.sy).toFixed(2)} mm ↘`:'2559, 1439 ↘';
+    el('axis-x').setAttribute('aria-label',`X 轴（${unit}）`);el('axis-y').setAttribute('aria-label',`Y 轴（${unit}）`);
+    for(const [id,total,values,direction] of [
+        ['axis-x',2560,[0,640,1280,1920,2559],'left'],
+        ['axis-y',1440,[0,360,720,1080,1439],'top']
+    ]){
+        for(const value of values){
+            const tick=document.createElement('div'),label=document.createElement('span');
+            tick.className='axis-tick';tick.style[direction]=`${(value+0.5)/total*100}%`;
+            label.textContent=mm?(value*(id==='axis-x'?c.sx:c.sy)).toFixed(2):value;tick.append(label);el(id).append(tick);
+        }
+    }
+}
+function updatePhysicalSize(){const c=savedSettings?.calibration;el('physical-size').textContent=c&&previewMeta?(fresh()?`按当前标定估算：全画布 ${(2560*c.sx).toFixed(3)} × ${(1440*c.sy).toFixed(3)} mm；变换包围框 ${(previewMeta.transformed_size[0]*c.sx).toFixed(3)} × ${(previewMeta.transformed_size[1]*c.sy).toFixed(3)} mm（含黑边，非实际亮区尺寸）`:'图案已修改，更新预览后显示物理尺寸。'):'';}
+function showCalibration(){
+    const c=savedSettings?.calibration;
+    el('axis-unit').querySelector('[value="mm"]').disabled=!c;
+    if(!c)el('axis-unit').value='px';
+    el('calibration-summary').textContent=c?`${simulation?'模拟环境保存 · ':''}${c.name} · ${c.date} · X ${(c.sx*1000).toFixed(3)} μm/px / Y ${(c.sy*1000).toFixed(3)} μm/px · ${c.plane}`:'未标定 · 仅显示像素，毫米读数不可用';
+    el('cal-current').textContent=el('calibration-summary').textContent+(c?(c.verification_report?` · ${simulation?'演练复核':'人工复核'}：X ${c.verification_report.error_x_percent.toFixed(2)}% / Y ${c.verification_report.error_y_percent.toFixed(2)}%`:' · 高级手动输入，未经过向导复核'):'');
+    el('cal-begin').textContent=c?'重新手动标定':'开始手动标定';
+    drawCoordinateAxes();updatePhysicalSize();el('cursor').textContent='坐标：—';
+}
+function fillSettings(){
+    const c=savedSettings.calibration,d=savedSettings.defaults;
+    for(const key of ['name','plane','date','x_px','x_mm','y_px','y_mm'])el('cal-'+key.replace('_','-')).value=c?.[key]??'';
+    el('cal-measured').checked=false;el('cal-draft').textContent='修改后需重新确认实测数据并保存。';
+    el('default-seconds').value=d.seconds;el('default-pwm').value=d.pwm;el('default-poll').value=d.poll_ms;el('default-auto').checked=d.auto_preview;el('default-grid').checked=d.show_grid;
+    showSettingsStorage();
+    showCalibration();
+}
+function showSettingsStorage(){el('settings-storage').textContent=savedSettings.error||(savedSettings.storage==='memory'?'测试设置仅存于当前进程内存。':simulation?'模拟设置独立保存，不会同步为实机标定。':'设置保存在树莓派 control_data/settings.json。')+` 设置修订 ${savedSettings.revision}。`;}
+async function loadSettings(){const response=await fetch('/api/settings');if(!response.ok)throw Error('无法读取设置');savedSettings=await response.json();fillSettings();}
+async function panelAction(messageId,action){
+    if(settingsPending||busy||submitting||(typeof otaLocked==='function'&&otaLocked()))return;
+    settingsPending=true;buttons();el(messageId).textContent='处理中…';
+    try{await action();}catch(error){el(messageId).textContent=error.message;}
+    finally{settingsPending=false;buttons();}
+}
+async function saveSection(section,value){
+    if(!savedSettings)throw Error('请先重新加载设置');
+    const response=await post('/api/settings',{revision:savedSettings.revision,section,value});savedSettings=await response.json();showCalibration();showSettingsStorage();el('covered').checked=false;
+}
+function askConfirmation(message){return new Promise(resolve=>{const dialog=el('panel-confirm');el('confirm-message').textContent=message;dialog.returnValue='cancel';dialog.onclose=()=>resolve(dialog.returnValue==='accept');dialog.showModal();});}
+// Keep both views mounted: file inputs, preview blobs and unsaved drafts survive navigation.
+function showPage(focus=false){
+    if(gesture)finishGesture(true);
+    const settings=location.hash==='#settings';
+    el('projection-page').hidden=settings;el('settings-page').hidden=!settings;
+    for(const [id,active] of [['nav-projection',!settings],['nav-settings',settings]]){
+        if(active)el(id).setAttribute('aria-current','page');else el(id).removeAttribute('aria-current');
+    }
+    document.title=(simulation?'[模拟] ':'')+'WISE DLP v0.2 · '+(settings?'设置':'投影');
+    el('covered').checked=false;el('wifi-confirm').checked=false;el('wifi-add-confirm').checked=false;
+    buttons();
+    if(focus){el(settings?'settings-heading':'projection-heading').focus({preventScroll:true});window.scrollTo(0,0);}
+}
+window.addEventListener('hashchange',()=>showPage(true));
+showPage();
+el('axis-unit').onchange=showCalibration;
+for(const id of ['cal-name','cal-plane','cal-date','cal-x-px','cal-x-mm','cal-y-px','cal-y-mm'])el(id).oninput=()=>{
+    el('cal-measured').checked=false;
+    const xp=Number(el('cal-x-px').value),xm=Number(el('cal-x-mm').value),yp=Number(el('cal-y-px').value),ym=Number(el('cal-y-mm').value);
+    el('cal-draft').textContent=[xp,xm,yp,ym].every(v=>Number.isFinite(v)&&v>0)?`待保存：X ${(xm/xp*1000).toFixed(3)} μm/px，Y ${(ym/yp*1000).toFixed(3)} μm/px`:'请填写四个正数；尚未应用。';
+};
+el('cal-save').onclick=()=>panelAction('cal-message',async()=>{
+    if(!el('cal-measured').checked)throw Error('请确认数据来自实测');
+    const value={name:el('cal-name').value,plane:el('cal-plane').value,date:el('cal-date').value,measured:true};
+    for(const key of ['x_px','x_mm','y_px','y_mm'])value[key]=numeric('cal-'+key.replace('_','-'));
+    await saveSection('calibration',value);el('cal-measured').checked=false;el('cal-draft').textContent='当前数值已保存；修改后需重新确认。';el('cal-message').textContent='标定已保存并应用到尺寸读数，输出图案未改变。';
+});
+el('cal-clear').onclick=async()=>{if(await askConfirmation('清除当前保存的标定并恢复像素读数？请先记录需保留的数据。'))panelAction('cal-message',async()=>{await saveSection('calibration',null);fillSettings();el('cal-message').textContent='标定已清除，毫米读数已禁用。';});};
+el('settings-reload').onclick=()=>panelAction('settings-message',async()=>{await loadSettings();el('settings-message').textContent='已重新加载（未覆盖当前曝光参数）。';});
+function applyDefaults(){
+    if(!savedSettings)throw Error('请先加载设置');const d=savedSettings.defaults;
+    el('seconds').value=d.seconds;el('pwm').value=d.pwm;el('auto-preview').checked=d.auto_preview;el('show-grid').checked=d.show_grid;el('overlay').hidden=!d.show_grid;el('covered').checked=false;
+    clearTimeout(previewTimer);if(d.auto_preview&&!fresh())previewTimer=setTimeout(preview,400);
+    clearInterval(pollTimer);pollTimer=setInterval(poll,d.poll_ms);buttons();
+}
+el('defaults-save').onclick=()=>panelAction('settings-message',async()=>{
+    await saveSection('defaults',{seconds:numeric('default-seconds'),pwm:numeric('default-pwm'),poll_ms:numeric('default-poll'),auto_preview:el('default-auto').checked,show_grid:el('default-grid').checked});
+    el('settings-message').textContent='默认参数已保存；下次打开页面生效，也可点击“应用”立即使用。';
+});
+el('defaults-apply').onclick=()=>panelAction('settings-message',async()=>{applyDefaults();el('settings-message').textContent='已应用保存值，曝光确认已撤销。';});
+function wifiTransportWarning(data){
+    if(simulation||data?.credential_transport===true)return '';
+    return '当前使用 HTTP，Wi-Fi 密码将以未加密方式传输，可能被截获或篡改。仅在可信、受控网络中使用，不要开放到公网。';
+}
+function showNetwork(data){
+    networkState=data;el('network-info').textContent=`${data.simulation?'模拟网络 · ':''}${data.interface} · ${data.current} · ${data.state||''} · IP ${data.address}。${data.message}`;
+    const p=data.preferences,c=data.controller,pending=p&&c?.available&&c.applied_revision!==p.revision;
+    for(const [kind,key] of [['hotspot','hotspot_active'],['wifi','wifi_active']]){
+        el(kind+'-enabled').checked=p?.[kind+'_enabled']??true;
+        const actual=!c?.available||c[key]==null?'状态未知':c[key]?(kind==='hotspot'?'正在广播':'已连接'):(kind==='hotspot'?'未广播':'未连接');
+        el(kind+'-status').textContent=`${p?(p[kind+'_enabled']?'已设为开启':'已设为关闭'):'默认开启'} · ${actual}${pending?' · 等待应用':''}`;
+    }
+    el('network-control-note').textContent=p?.error||c?.error||(!c?.available?'网络开关服务未就绪，请更新并启动 dlp-hotspot.service。':!data.can_configure?'网页网络控制未启用，请完成一次性部署。':pending?'设置已保存，等待服务应用（通常约 10 秒）；请稍后刷新。':simulation?'模拟开关与网络，重启模拟服务后重置；不会修改本机网络。':'开关和默认网络已保存；重启后恢复设置。');
+    el('network-retry').hidden=!c?.available||!c.error||!data.can_configure;
+    el('wifi-add-hint').textContent=simulation?'本机模拟：请只填测试密码。新增网络仅保存在模拟服务内存，不修改电脑 Wi-Fi，不保存密码。':data.can_add?'搜索后选择网络，或手动输入。添加后可在上方设为默认。':p?.wifi_enabled===false?'请先打开“连接 Wi-Fi”。':pending?'等待网络设置应用完成后，刷新再添加。':data.message;
+    const warning=data.can_add?wifiTransportWarning(data):'';
+    el('wifi-transport-warning').textContent=warning;el('wifi-transport-warning').hidden=!warning;
+    const selected=el('wifi-profile').value,profiles=data.profiles||[];
+    el('wifi-profile').replaceChildren();const empty=document.createElement('option');empty.value='';empty.textContent=profiles.length?'选择已保存网络':'暂无已保存网络';el('wifi-profile').append(empty);
+    for(const profile of profiles){const option=document.createElement('option');option.value=profile.uuid;option.textContent=profile.name+(profile.uuid===p?.default_uuid?' · 默认':'');el('wifi-profile').append(option);}
+    el('wifi-profile').value=profiles.some(profile=>profile.uuid===selected)?selected:(p?.default_uuid||'');
+    const preferred=profiles.find(profile=>profile.uuid===p?.default_uuid);
+    el('wifi-default-hint').textContent=preferred?`默认：${preferred.name}。开启 Wi-Fi 或重启时优先尝试；不可用时可能由系统连接其他已保存网络。`:p?.default_uuid?'默认网络配置已丢失或未读到，请重新选择。':'未指定默认网络，沿用树莓派已有自动连接策略。';
+    el('wifi-confirm').checked=false;el('wifi-add-confirm').checked=false;buttons();
+}
+function unknownNetwork(){networkState=null;el('wifi-password').value='';el('hotspot-status').textContent='状态未知 · 请刷新';el('wifi-status').textContent='状态未知 · 请刷新';el('network-control-note').textContent='无法确认最新状态。若网页断线，请通过热点、新 IP 或本地终端检查。';buttons();}
+async function readNetwork(){try{const response=await fetch('/api/network',{headers:{'X-Control-Token':token}});const data=await response.json();if(!response.ok)throw Error(data.error);showNetwork(data);el('network-message').textContent='网络状态已更新。';}catch(error){unknownNetwork();throw error;}}
+el('network-refresh').onclick=()=>panelAction('network-message',readNetwork);
+async function configureNetwork(kind,value){
+    if(!networkState?.can_configure||busy||settingsPending||submitting||!connected)return;
+    const preferences=networkState.preferences,revision=preferences.revision;
+    const description=kind==='default'?`默认 Wi-Fi：${el('wifi-profile').selectedOptions[0]?.textContent}。Wi-Fi 已开启时会尝试连接。`:`${value?'开启':'关闭'}${kind==='hotspot'?'自身热点':'Wi-Fi 连接'}。`;
+    const lastWireless=kind==='hotspot'?!preferences.wifi_enabled:!preferences.hotspot_enabled;
+    if(!await askConfirmation(`${simulation?'仅模拟，不改变电脑网络。':'网络变更可能导致当前网页断线；无自动回退。'}\n${description}${kind!=='default'&&!value&&lastWireless?'\n两个无线入口都将关闭。请确认有线网络或本地终端可用！':''}`))return;
+    await panelAction('network-message',async()=>{
+        try{const response=await post('/api/network/configure',{kind,[kind==='default'?'uuid':'enabled']:value,revision,confirm:true});showNetwork(await response.json());el('network-message').textContent=simulation?'模拟设置已应用。':'设置已保存；请约 10 秒后刷新，确认实际状态。';}
+        catch(error){unknownNetwork();throw error;}
+    });
+}
+for(const kind of ['hotspot','wifi'])el(kind+'-enabled').onchange=()=>{const value=el(kind+'-enabled').checked;el(kind+'-enabled').checked=networkState?.preferences?.[kind+'_enabled']??true;return configureNetwork(kind,value);};
+el('wifi-default').onclick=()=>{if(el('wifi-confirm').checked)return configureNetwork('default',el('wifi-profile').value);};
+el('network-retry').onclick=()=>configureNetwork('wifi',networkState?.preferences?.wifi_enabled);
+function showScan(data){
+    el('wifi-scan-results').replaceChildren();const empty=document.createElement('option');empty.value='';empty.textContent=data.networks.length?'选择附近网络':'未找到网络，可手动输入';el('wifi-scan-results').append(empty);
+    for(const network of data.networks){const option=document.createElement('option');option.value=network.ssid;option.dataset.mode=network.mode||'';option.textContent=`${network.ssid} · ${network.signal}% · ${network.security}${network.supported?'':' · 暂不支持'}`;option.disabled=!network.supported;el('wifi-scan-results').append(option);}
+    el('wifi-scan-message').textContent=data.message;buttons();
+}
+el('wifi-scan').onclick=()=>panelAction('wifi-scan-message',async()=>{if(!networkState?.can_scan)return;const response=await post('/api/network/scan',{});showScan(await response.json());});
+el('wifi-scan-results').onchange=()=>{const option=el('wifi-scan-results').selectedOptions[0];if(!option?.value||option.disabled)return;el('wifi-ssid').value=option.value;el('wifi-security').value=option.dataset.mode;el('wifi-hidden').checked=false;el('wifi-password').value='';el('wifi-add-confirm').checked=false;buttons();if(option.dataset.mode!=='open')el('wifi-password').focus();};
+for(const id of ['wifi-ssid','wifi-password','wifi-hidden','wifi-autoconnect'])el(id).addEventListener('input',()=>{el('wifi-add-confirm').checked=false;buttons();});
+el('wifi-security').onchange=()=>{el('wifi-password').value='';el('wifi-add-confirm').checked=false;buttons();};el('wifi-add-confirm').onchange=buttons;
+el('wifi-add').onclick=async()=>{
+    if(!networkState?.can_add||!el('wifi-add-confirm').checked||busy||settingsPending||submitting)return;
+    const ssid=el('wifi-ssid').value;
+    if(!await askConfirmation(`${simulation?'仅模拟新增网络，不连接真实设备。':'将保存新网络到树莓派并尝试连接，可能断线；无自动回退。'}\n${wifiTransportWarning(networkState)}\nSSID：${ssid}\n请确认网络名称、安全类型和密码正确。`))return;
+    await panelAction('wifi-add-message',async()=>{
+        const payload={ssid,password:el('wifi-password').value,security:el('wifi-security').value,hidden:el('wifi-hidden').checked,autoconnect:el('wifi-autoconnect').checked,confirm:true};
+        el('wifi-password').value='';el('wifi-add-confirm').checked=false;
+        try{const response=await post('/api/network/add',payload);const result=await response.json();el('wifi-add-message').textContent=result.message;if(simulation){await readNetwork();el('wifi-profile').value=result.uuid;buttons();}else{unknownNetwork();el('network-info').textContent='连接结果待确认，请刷新查看状态；新网络可在上方设为默认。';}}
+        catch(error){unknownNetwork();throw Error(error.message+' 请先刷新网络核对结果，不要连续重复提交。');}
+        finally{payload.password='';}
+    });
+};
+el('wifi-confirm').onchange=buttons;el('wifi-profile').onchange=()=>{el('wifi-confirm').checked=false;buttons();};
+el('wifi-connect').onclick=async()=>{
+    if(!el('wifi-confirm').checked||!networkState?.can_connect)return;
+    const name=el('wifi-profile').selectedOptions[0]?.textContent;
+    if(!await askConfirmation(`${simulation?'仅模拟切换，不修改本机网络。':'将切换树莓派 wlan0，可能立即断线且没有自动回退。'}\n连接：${name}？`))return;
+    panelAction('network-message',async()=>{const identity=el('wifi-profile').value;el('wifi-confirm').checked=false;try{const response=await post('/api/network/connect',{uuid:identity,confirm:true});showNetwork(await response.json());el('network-message').textContent=simulation?'模拟连接成功；本机 Wi-Fi 未改变。':'连接请求完成，请核对新 IP。';}catch(error){unknownNetwork();throw Error(error.message+' 如连接已断开，请检查树莓派 IP 或通过 SSH／本地终端恢复；不会自动重试。');}});
+};
+// Manual calibration wizard. Separate previews never replace the editor image.
+function manualCalibrationReport(x,y,vx,vy,tolerance){
+    if(![x,y,vx,vy,tolerance].every(n=>Number.isFinite(n)&&n>0))throw Error('请填写有效的正数测量值');
+    const sx=x/1920,sy=y/1080,expectedX=x/2,expectedY=y/2;
+    const errorX=Math.abs(vx-expectedX)/expectedX*100,errorY=Math.abs(vy-expectedY)/expectedY*100;
+    return {sx,sy,expectedX,expectedY,errorX,errorY,tolerance,passed:errorX<=tolerance&&errorY<=tolerance};
+}
+function calibrationLocked(){return busy||submitting||settingsPending||!connected||Boolean(gesture)||(typeof otaLocked==='function'&&otaLocked());}
+function syncCalibrationWizard(){
+    const w=calibrationWizard,locked=calibrationLocked();
+    el('cal-begin').disabled=locked||!savedSettings||Boolean(savedSettings?.error);
+    if(!w)return;
+    for(const id of calibrationInputs)el(id).disabled=locked;
+    if(busy||!connected){el('cw-safe').checked=false;el('cw-measured').checked=false;el('cw-verified').checked=false;}
+    for(const id of ['cw-back','cw-preview','cw-cancel','cw-finish'])el(id).disabled=locked;
+    el('cw-next').disabled=locked||(w.step>0&&!w.meta)||(w.step===1&&!el('cw-measured').checked)||(w.step===2&&!el('cw-verified').checked);
+    el('cw-project').disabled=locked||!w.meta||!el('cw-safe').checked||![1,2].includes(w.step);
+    el('cw-stop').disabled=el('stop').disabled;
+    el('cw-save').disabled=locked||w.step!==3||!w.report?.passed;
+    el('cw-download').setAttribute('aria-disabled',String(!w.meta));el('cw-download').tabIndex=w.meta?0:-1;
+    el('cw-task').textContent=!connected?'连接中断，投影状态未知。请恢复连接并检查设备；页面离线不等于光源关闭。':busy?el('elapsed').textContent:'当前没有运行任务。软件状态不等于独立的关光确认。';
+}
+function clearCalibrationPreview(){
+    const w=calibrationWizard;if(!w)return;
+    if(w.url)URL.revokeObjectURL(w.url);w.url=null;w.meta=null;
+    el('cw-image').hidden=true;el('cw-image').removeAttribute('src');el('cw-download').removeAttribute('href');el('cw-safe').checked=false;
+}
+function showCalibrationStep(step){
+    const w=calibrationWizard;w.step=step;
+    for(let i=0;i<=4;i++)el('cw-step-'+i).hidden=i!==step;
+    el('cw-projection').hidden=step!==1&&step!==2;
+    el('cw-title').textContent=['准备测量','测量标定图','独立复测验证图','检查结果','完成'][step];
+    el('cw-progress').textContent=step===4?'流程已结束':`${simulation?'模拟演练 · ':''}${step+1} / 4 · 准备 → 测量 → 验证 → 保存`;
+    el('cw-next').hidden=step>=3;el('cw-back').hidden=step===0||step===4;
+    el('cw-save').hidden=step!==3;el('cw-finish').hidden=step!==4;el('cw-cancel').hidden=step===4;
+    el('cw-next').textContent=step===0?'生成标定图':step===1?'下一步：验证':'检查结果';
+    el('cw-safe').checked=false;el('cw-title').focus({preventScroll:true});el('cw-progress').scrollIntoView({block:'start'});buttons();
+}
+function calibrationPreparation(){
+    const value={name:el('cw-name').value.trim(),plane:el('cw-plane').value.trim(),date:el('cw-date').value};
+    for(const id of ['cw-name','cw-plane','cw-date'])if(!el(id).checkValidity()||!el(id).value.trim())throw Error('请填写标定名称、曝光平面与有效日期');
+    numeric('cw-tolerance');return value;
+}
+async function loadCalibrationPreview(){
+    const w=calibrationWizard;if(!w||![1,2].includes(w.step))return;
+    clearCalibrationPreview();el('cw-target-description').textContent='正在生成固定像素图案…';buttons();
+    const stage=w.step===1?'measure':'verify';
+    const payload={source:'calibration',calibration_stage:stage};
+    const response=await post('/api/preview',payload),meta=JSON.parse(response.headers.get('X-Image-Meta')||'null');
+    const target=meta?.calibration_target,span=stage==='measure'?[1920,1080]:[960,540];
+    if(!meta?.sha256||target?.version!==1||target.target!=='four-cross-v1'||target.stage!==stage||target.x_px!==span[0]||target.y_px!==span[1])throw Error('服务不支持当前标定图，请同步更新 Python 模块并重启服务');
+    const url=URL.createObjectURL(await response.blob());
+    try{el('cw-image').src=url;await el('cw-image').decode();}catch{URL.revokeObjectURL(url);throw Error('标定预览无法显示，请重新生成');}
+    w.url=url;w.meta=meta;w.payload=payload;el('cw-image').hidden=false;
+    el('cw-image').alt=stage==='measure'?'标定图：A→B 1920 像素，A→C 1080 像素':'验证图：A→B 960 像素，A→C 540 像素';
+    el('cw-download').href=url;el('cw-download').download=`dlp-${stage}-2560x1440.png`;
+    el('cw-target-description').textContent=`固定 2560 × 1440 px · A→B ${span[0]} px · A→C ${span[1]} px。不可旋转、缩放或移动。`;
+    if(stage==='verify')el('cw-expected').textContent=`根据刚才测量，验证图预期中心距：\nA→B ${(numeric('cw-x-mm')/2).toFixed(4)} mm · A→C ${(numeric('cw-y-mm')/2).toFixed(4)} mm`;
+}
+function beginCalibrationWizard(){
+    if(calibrationLocked()||!savedSettings||savedSettings.error)return;
+    const today=new Date(),date=`${today.getFullYear()}-${String(today.getMonth()+1).padStart(2,'0')}-${String(today.getDate()).padStart(2,'0')}`;
+    calibrationWizard={step:0,baseRevision:savedSettings.revision,meta:null,url:null,report:null};
+    el('cw-name').value=`${simulation?'模拟演练':'手动标定'} ${date}`;el('cw-plane').value=savedSettings.calibration?.plane||'';el('cw-date').value=date;el('cw-tolerance').value=1;
+    el('cw-seconds').value=savedSettings.defaults.seconds;el('cw-pwm').value=savedSettings.defaults.pwm;
+    for(const id of ['cw-x-mm','cw-y-mm','cw-vx-mm','cw-vy-mm'])el(id).value='';
+    for(const id of ['cw-safe','cw-measured','cw-verified','covered'])el(id).checked=false;
+    el('cw-message').textContent='';el('cw-report').textContent='';
+    el('cal-wizard').hidden=false;el('cal-begin').hidden=true;el('cal-advanced').hidden=true;
+    el('cw-project').textContent=simulation?'模拟投影当前图案':'投影当前标定图';
+    el('cw-safe-label').textContent=simulation?'我知道这是模拟演练，无实际光输出':'已核对图案和参数，现场已按 UV 规程做好遮光与防护';
+    el('cw-measured-label').textContent=simulation?'确认这些是演练输入，不是真实设备测量':'确认来自当前标定图在实际曝光平面的人工测量';
+    el('cw-verified-label').textContent=simulation?'确认已填写演练复测值，不代表真实设备已验证':'确认已经重新测量验证图，未沿用上一张图的测量值';
+    showCalibrationStep(0);
+}
+async function advanceCalibrationWizard(){
+    const w=calibrationWizard;if(!w||calibrationLocked())return;
+    await panelAction('cw-message',async()=>{
+        if(w.step===0){calibrationPreparation();showCalibrationStep(1);await loadCalibrationPreview();}
+        else if(w.step===1){
+            if(!w.meta||!el('cw-measured').checked)throw Error('请确认已完成标定图的人工测量');
+            numeric('cw-x-mm');numeric('cw-y-mm');el('cw-verified').checked=false;
+            showCalibrationStep(2);await loadCalibrationPreview();
+        }else if(w.step===2){
+            if(!w.meta||!el('cw-verified').checked)throw Error('请确认已重新测量验证图');
+            const r=manualCalibrationReport(numeric('cw-x-mm'),numeric('cw-y-mm'),numeric('cw-vx-mm'),numeric('cw-vy-mm'),numeric('cw-tolerance'));w.report=r;
+            el('cw-report').textContent=`${el('cw-name').value} · ${el('cw-date').value}\n${el('cw-plane').value}\nX ${(r.sx*1000).toFixed(3)} μm/px · Y ${(r.sy*1000).toFixed(3)} μm/px\n全幅估计 ${(2560*r.sx).toFixed(3)} × ${(1440*r.sy).toFixed(3)} mm\n验证 A→B：预期 ${r.expectedX.toFixed(4)} / 实测 ${numeric('cw-vx-mm')} mm · 误差 ${r.errorX.toFixed(3)}%\n验证 A→C：预期 ${r.expectedY.toFixed(4)} / 实测 ${numeric('cw-vy-mm')} mm · 误差 ${r.errorY.toFixed(3)}%\n允许误差：${r.tolerance}%`;
+            el('cw-verdict').textContent=r.passed?(simulation?'演练数据通过复核；保存仅影响模拟设置，不代表实机标定完成。':'两方向均满足本次设定的误差要求。保存后才替换旧标定。'):'验证未通过，旧标定未改变。请返回检查测量、焦点和曝光平面；不要为了通过而放宽实验要求。';
+            el('cw-save').textContent=simulation?'保存演练结果':'保存并完成';showCalibrationStep(3);
+        }
+        el('cw-message').textContent='';
+    });
+}
+async function projectCalibrationTarget(){
+    const w=calibrationWizard;if(!w||calibrationLocked()||!w.meta||!el('cw-safe').checked||![1,2].includes(w.step))return;
+    await panelAction('cw-message',async()=>{
+        const payload={...w.payload,seconds:numeric('cw-seconds'),pwm:numeric('cw-pwm'),expected_image_sha256:w.meta.sha256};
+        el('cw-safe').checked=false;el('covered').checked=false;statusEpoch++;
+        try{const response=await post('/api/start',payload);busy=(await response.json()).active;el('cw-message').textContent=simulation?'模拟任务已开始，无实际光输出。':'投影请求已提交。请核对设备实际状态，勿直视光源。';}
+        catch(error){throw Error(error.message+' 请先检查任务状态，不要连续重复提交。');}
+        finally{await poll();}
+    });
+}
+async function saveCalibrationWizard(){
+    const w=calibrationWizard;if(!w||calibrationLocked()||w.step!==3||!w.report?.passed)return;
+    await panelAction('cw-message',async()=>{
+        const value={...calibrationPreparation(),x_px:1920,y_px:1080,x_mm:numeric('cw-x-mm'),y_mm:numeric('cw-y-mm'),measured:true,
+            workflow:{version:1,method:'manual',target:'four-cross-v1',verification:{x_mm:numeric('cw-vx-mm'),y_mm:numeric('cw-vy-mm'),tolerance_percent:numeric('cw-tolerance')}}};
+        // Use the revision captured on entry, never silently overwrite another page.
+        const response=await post('/api/settings',{revision:w.baseRevision,section:'calibration',value});
+        savedSettings=await response.json();el('axis-unit').value='mm';fillSettings();el('covered').checked=false;
+        el('cw-complete').textContent=simulation?'演练完成，结果仅保存到模拟设置。真实设备仍需现场测量和验证。':'手动尺寸标定已保存，毫米刻度已启用。更换曝光平面、距离或镜头后请重新标定。';
+        el('cw-complete').textContent+='\n原图案与曝光参数未改变，没有自动开始投影。';
+        clearCalibrationPreview();showCalibrationStep(4);el('cw-message').textContent='';
+    });
+}
+function closeCalibrationWizard(){
+    if(calibrationLocked()||!calibrationWizard)return;
+    clearCalibrationPreview();calibrationWizard=null;el('cal-wizard').hidden=true;el('cal-begin').hidden=false;el('cal-advanced').hidden=false;el('covered').checked=false;buttons();el('cal-begin').focus();
+}
+el('cal-begin').onclick=beginCalibrationWizard;
+el('cw-next').onclick=advanceCalibrationWizard;el('cw-project').onclick=projectCalibrationTarget;el('cw-save').onclick=saveCalibrationWizard;
+el('cw-preview').onclick=()=>panelAction('cw-message',async()=>{await loadCalibrationPreview();el('cw-message').textContent='';});
+el('cw-stop').onclick=()=>el('stop').click();
+el('cw-back').onclick=()=>panelAction('cw-message',async()=>{
+    const w=calibrationWizard;if(!w||w.step<1||w.step>3)return;w.report=null;clearCalibrationPreview();
+    el('cw-measured').checked=false;el('cw-verified').checked=false;showCalibrationStep(w.step-1);
+    if(w.step===1||w.step===2)await loadCalibrationPreview();el('cw-message').textContent='';
+});
+el('cw-cancel').onclick=async()=>{if(calibrationLocked())return;if(await askConfirmation('退出手动标定？未保存的向导测量将丢弃，原图案和旧标定保持不变。'))closeCalibrationWizard();};
+el('cw-finish').onclick=closeCalibrationWizard;
+for(const id of calibrationInputs)el(id).addEventListener('input',()=>{
+    if(!calibrationWizard)return;
+    if(['cw-seconds','cw-pwm'].includes(id))el('cw-safe').checked=false;
+    if(['cw-x-mm','cw-y-mm'].includes(id)){el('cw-measured').checked=false;el('cw-verified').checked=false;el('cw-vx-mm').value='';el('cw-vy-mm').value='';calibrationWizard.report=null;}
+    if(['cw-vx-mm','cw-vy-mm'].includes(id)){el('cw-verified').checked=false;calibrationWizard.report=null;}
+    buttons();
+});
+window.addEventListener('hashchange',()=>{if(calibrationWizard){el('cw-safe').checked=false;el('cw-measured').checked=false;el('cw-verified').checked=false;buttons();}if(location.hash==='#settings'&&!networkState)panelAction('network-message',readNetwork);});
+// OTA uses status polling across a service restart; never discard editor drafts automatically.
+function otaLocked(){return Boolean(otaState?.busy||otaRefreshNeeded||otaRequestPending);}
+function syncOTAButtons(){
+    const locked=busy||submitting||settingsPending||Boolean(gesture)||!connected||otaLocked();
+    el('ota-check').disabled=locked||!otaState;
+    el('ota-install').disabled=locked||!otaState?.enabled||!otaState?.available||Boolean(calibrationWizard);
+    el('ota-reload').hidden=!otaRefreshNeeded;
+}
+function renderOTA(state){
+    otaState=state;
+    if(otaInitialVersion===null)otaInitialVersion=state.current;
+    if(otaInitialInstance===null&&state.instance)otaInitialInstance=state.instance;
+    if(!simulation&&state.instance&&state.instance!==otaInitialInstance)otaRefreshNeeded=true;
+    if(!simulation&&state.current!==otaInitialVersion)otaRefreshNeeded=true;
+    el('ota-version').textContent=`${simulation?'模拟 · ':''}${state.current}${state.latest?' → '+state.latest:''}`;
+    el('version-label').textContent=state.current;
+    document.title=(simulation?'[模拟] ':'')+`WISE DLP ${state.current} · ${location.hash==='#settings'?'设置':'投影'}`;
+    el('ota-status').textContent=state.message;
+    el('ota-notes').textContent=state.notes||'暂无版本说明';
+    el('ota-note').textContent=simulation?'仅演示流程：不访问 GitHub、不下载文件、不重启服务。':!state.enabled?'首次通过 SSH 部署并启用 DLP_ALLOW_OTA=1 后可安装更新。':'保留标定和网络设置。安装时暂停使用、短暂断线，请勿断电。';
+    if(state.busy){el('covered').checked=false;el('state').textContent='更新维护中';}
+    if(otaRefreshNeeded)el('ota-message').textContent='网页服务已重启或版本已变化，请先保存需要的草稿，再刷新页面获取新界面和操作令牌。';
+    syncOTAButtons();
+}
+async function otaAction(install){
+    if(otaLocked()||busy||submitting||settingsPending||!connected)return;
+    if(install&&(!otaState?.available||!otaState.enabled||calibrationWizard))return;
+    const selected=otaState?.latest;
+    if(install&&!await askConfirmation(simulation?`演示安装 ${selected}？只模拟下载、安装和启动检查，不联网、不修改文件、不重启服务。`:`安装 ${selected}？更新会重启网页服务，保留已保存配置。请确保没有硬件任务、供电稳定，完成后手动刷新；未保存的界面草稿不会自动保留。`))return;
+    if(otaLocked()||busy||submitting||settingsPending||!connected)return;
+    otaRequestPending=true;buttons();el('ota-message').textContent='';
+    try{const response=await post(install?'/api/ota/install':'/api/ota/check',install?{version:selected,confirm:true}:{});renderOTA(await response.json());}
+    catch(error){el('ota-message').textContent=error.message;}
+    finally{otaRequestPending=false;buttons();}
+}
+el('ota-check').onclick=()=>otaAction(false);
+el('ota-install').onclick=()=>otaAction(true);
+el('ota-reload').onclick=async()=>{if(await askConfirmation('刷新会丢失未保存的图案和设置草稿，确认刷新？'))location.reload();};
+// End OTA controls.
+async function initialize(){drawCoordinateAxes();sourceVisibility();settingsPending=true;buttons();try{await loadSettings();applyDefaults();}catch(error){el('settings-storage').textContent=error.message;pollTimer=setInterval(poll,1000);}finally{settingsPending=false;}preview();await poll();if(location.hash==='#settings')await panelAction('network-message',readNetwork);}
+initialize();
+</script></body></html>

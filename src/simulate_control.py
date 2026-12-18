@@ -1,0 +1,258 @@
+"""Loopback-only UI simulator: no hardware imports, subprocesses or job files."""
+import argparse
+from datetime import datetime, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import io
+import json
+import math
+from pathlib import Path
+import secrets
+import threading
+import time
+
+from PIL import Image
+from image_preview import render_image, verify_preview
+from app_settings import Settings, SimulatedNetwork
+from simulated_ota import SimulatedOTA
+
+ROOT = Path(__file__).resolve().parent
+MAX_BODY = 12000000
+
+
+class Simulation:
+    PREPARE = 1.0
+    TRANSFER = 0.7
+    CLEANUP = 0.5
+    DIAGNOSE = 2.0
+
+    def __init__(self, clock=time.monotonic):
+        self.clock = clock
+        self.token = secrets.token_urlsafe(32)
+        self.lock = threading.Lock()
+        self.active = False
+        self.kind = 'exposure'
+        self.started = None
+        self.duration = 0
+        self.hardware = None
+        self.image_meta = None
+        self.phase = '模拟待机'
+        self.log = '[模拟] 未连接任何硬件；所有运行结果仅用于界面演示。'
+
+    def status(self):
+        elapsed = max(0, self.clock() - self.started) if self.started is not None else 0
+        exposure_elapsed = max(0, elapsed - self.PREPARE - self.TRANSFER)
+        remaining = 0
+        if self.active:
+            if self.kind == 'diagnostic':
+                if elapsed >= self.DIAGNOSE:
+                    self.active = False
+                    self.phase = '模拟自检完成'
+                    self.hardware = dict(ok=True, simulated=True,
+                        checked_at=datetime.now(timezone.utc).isoformat(),
+                        startup_seconds=self.DIAGNOSE,
+                        checks={'初始化': '模拟通过', 'I²C / SPI / GPIO': '未访问硬件',
+                                '光输出': '未检测；模拟结果不能证明设备正常'})
+                    self.log += '\n[模拟] 自检演示完成，没有进行硬件检测。'
+                else:
+                    self.phase = '模拟自检中（无硬件）'
+            else:
+                if elapsed < self.PREPARE:
+                    phase = '模拟初始化'
+                elif elapsed < self.PREPARE + self.TRANSFER:
+                    phase = '模拟传图'
+                elif exposure_elapsed < self.duration:
+                    phase = '模拟曝光中'
+                    remaining = round(self.duration - exposure_elapsed, 1)
+                elif exposure_elapsed < self.duration + self.CLEANUP:
+                    phase = '模拟清理'
+                else:
+                    phase = '模拟已完成'
+                    self.active = False
+                if phase != self.phase:
+                    self.phase = phase
+                    self.log += '\n[模拟] ' + phase
+        return dict(simulation=True, active=self.active, phase=self.phase,
+                    elapsed=round(elapsed, 1) if self.active else 0,
+                    seconds=self.duration, remaining=remaining,
+                    log=self.log, service_online=True, task_kind=self.kind,
+                    hardware=self.hardware, image_meta=self.image_meta)
+
+    def start(self, kind, payload):
+        self.status()
+        if self.active:
+            raise RuntimeError('已有模拟任务正在运行')
+        duration = 0
+        meta = None
+        if kind == 'exposure':
+            seconds = float(payload.get('seconds', 10))
+            pwm_value = float(payload.get('pwm', 100))
+            if not math.isfinite(seconds) or not 0.1 <= seconds <= 120:
+                raise ValueError('曝光时间必须为 0.1–120 秒')
+            if not math.isfinite(pwm_value) or not pwm_value.is_integer() or not 0 <= pwm_value <= 1023:
+                raise ValueError('PWM 必须为 0–1023 的整数')
+            _, meta = render_image(payload)
+            verify_preview(payload, meta)
+            duration = round(seconds * 60) / 60
+        self.kind = kind
+        self.duration = duration
+        self.started = self.clock()
+        self.hardware = None
+        self.image_meta = meta
+        self.active = True
+        self.phase = '模拟自检中（无硬件）' if kind == 'diagnostic' else '模拟初始化'
+        self.log = '[模拟] ' + self.phase + '；不会调用任何硬件。'
+        if kind == 'exposure':
+            self.log += f'\n[模拟] 设定 {duration:g} 秒，PWM {int(pwm_value)}；仅演示计时。'
+            self.log += f'\n[模拟] 图案 SHA256: {meta["sha256"]}；裁剪: {meta["clipped"]}'
+        return self.status()
+
+    def stop(self):
+        self.status()
+        if self.active:
+            self.active = False
+            self.phase = '模拟已停止'
+            self.log += '\n[模拟] 已取消模拟任务；没有执行硬件关光操作。'
+        return self.status()
+
+
+class Handler(BaseHTTPRequestHandler):
+    def send(self, code, data, mime='application/json; charset=utf-8', image_meta=None):
+        if isinstance(data, dict):
+            data = json.dumps(data, ensure_ascii=False).encode()
+        elif isinstance(data, str):
+            data = data.encode()
+        self.send_response(code)
+        self.send_header('Content-Type', mime)
+        self.send_header('Content-Length', str(len(data)))
+        self.send_header('Cache-Control', 'no-store')
+        self.send_header('X-Content-Type-Options', 'nosniff')
+        if image_meta is not None:
+            self.send_header('X-Image-Meta', json.dumps(image_meta, ensure_ascii=True))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self):
+        if self.path == '/':
+            html = (ROOT / 'control.html').read_text(encoding='utf-8')
+            html = html.replace('__TOKEN__', self.server.simulation.token)
+            html = html.replace('data-mode="hardware"', 'data-mode="simulation"')
+            self.send(200, html, 'text/html; charset=utf-8')
+        elif self.path == '/api/status':
+            with self.server.simulation.lock:
+                self.send(200, dict(self.server.simulation.status(), ota=self.server.ota.status(),
+                                    maintenance=self.server.ota.status()['busy']))
+        elif self.path == '/api/ota':
+            if self.headers.get('X-Control-Token') != self.server.simulation.token:
+                self.send(403, {'error': '请刷新页面后重试'})
+                return
+            self.send(200, self.server.ota.status())
+        elif self.path == '/api/settings':
+            with self.server.simulation.lock:
+                self.send(200, self.server.settings.public())
+        elif self.path == '/api/network':
+            if self.headers.get('X-Control-Token') != self.server.simulation.token:
+                self.send(403, {'error': '请刷新页面后重试'})
+                return
+            with self.server.simulation.lock:
+                if self.server.simulation.status()['active']:
+                    self.send(409, {'error': '任务运行中，暂不查询网络'})
+                else:
+                    self.send(200, self.server.network.status())
+        else:
+            self.send(404, {'error': 'Not found'})
+
+    def do_POST(self):
+        sim = self.server.simulation
+        # Consume bounded request bodies before returning an error. Closing a
+        # Windows socket with unread body bytes can reset the error response.
+        try:
+            length = int(self.headers.get('Content-Length', '0'))
+            if not 0 <= length <= MAX_BODY:
+                raise ValueError('上传内容过大（上限 12 MB）')
+            self.connection.settimeout(5)
+            body = self.rfile.read(length)
+            if len(body) != length:
+                raise ValueError('请求内容不完整')
+        except (ValueError, OSError) as exc:
+            self.send(400, {'error': str(exc)})
+            return
+        if self.headers.get('X-Control-Token') != sim.token:
+            self.send(403, {'error': '请刷新页面后重试'})
+            return
+        if self.path not in ('/api/preview', '/api/start', '/api/diagnose', '/api/stop', '/api/settings', '/api/network/connect', '/api/network/add', '/api/network/scan', '/api/network/configure', '/api/ota/check', '/api/ota/install'):
+            self.send(404, {'error': 'Not found'})
+            return
+        try:
+            if self.path.startswith('/api/network/') and length > 4096:
+                raise ValueError('新增网络请求过大')
+            payload = json.loads(body or b'{}')
+            if not isinstance(payload, dict):
+                raise ValueError('请求必须是 JSON 对象')
+            with sim.lock:
+                if self.path not in ('/api/stop', '/api/preview') and self.server.ota.status()['busy']:
+                    raise RuntimeError('模拟 OTA 维护中，暂时禁止曝光和修改设置')
+                if self.path in ('/api/ota/check', '/api/ota/install'):
+                    if sim.status()['active']:
+                        raise RuntimeError('请先结束曝光或自检，再检查或安装更新')
+                    self.send(200, self.server.ota.check() if self.path.endswith('/check') else self.server.ota.install(payload))
+                elif self.path in ('/api/settings', '/api/network/connect', '/api/network/add', '/api/network/scan', '/api/network/configure'):
+                    if sim.status()['active']:
+                        raise RuntimeError('请先结束曝光或自检再修改设置／网络')
+                    if self.path == '/api/settings':
+                        result = self.server.settings.update(payload)
+                    elif self.path == '/api/network/add':
+                        result = self.server.network.add(payload)
+                    elif self.path == '/api/network/scan':
+                        result = self.server.network.scan(payload)
+                    elif self.path == '/api/network/configure':
+                        result = self.server.network.configure(payload)
+                    else:
+                        result = self.server.network.connect(payload)
+                    self.send(200, result)
+                elif self.path == '/api/preview':
+                    output = io.BytesIO()
+                    image, meta = render_image(payload)
+                    image.save(output, format='PNG')
+                    self.send(200, output.getvalue(), 'image/png', image_meta=meta)
+                elif self.path == '/api/stop':
+                    self.send(200, sim.stop())
+                else:
+                    kind = 'diagnostic' if self.path == '/api/diagnose' else 'exposure'
+                    self.send(200, sim.start(kind, payload))
+        except RuntimeError as exc:
+            self.send(409, {'error': str(exc)})
+        except (ValueError, TypeError, OverflowError, OSError, Image.DecompressionBombError) as exc:
+            self.send(400, {'error': str(exc)})
+
+    def log_message(self, format, *args):
+        # Avoid a status-poll log every second during local UI development.
+        if args and str(args[1]) not in ('200', '304'):
+            super().log_message(format, *args)
+
+
+def make_server(port=8081, simulation=None, settings_path=None):
+    server = ThreadingHTTPServer(('127.0.0.1', port), Handler)
+    server.daemon_threads = True
+    server.simulation = simulation if simulation is not None else Simulation()
+    server.settings = Settings(settings_path, simulated=True)
+    # Simulated profiles are ephemeral, so their preferences are also in memory.
+    server.network = SimulatedNetwork()
+    server.ota = SimulatedOTA()
+    return server
+
+
+def main():
+    parser = argparse.ArgumentParser(description='本机 DLP 界面模拟；永不访问硬件')
+    parser.add_argument('--port', type=int, default=8081)
+    args = parser.parse_args()
+    with make_server(args.port, settings_path=ROOT/'simulation_data'/'settings.json') as server:
+        print(f'SIMULATION ONLY - http://127.0.0.1:{server.server_port}/', flush=True)
+        print('No hardware access. Press Ctrl+C to stop.', flush=True)
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass
+
+
+if __name__ == '__main__':
+    main()

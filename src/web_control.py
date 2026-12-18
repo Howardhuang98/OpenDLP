@@ -1,5 +1,4 @@
 """LAN DLP console. Uses only stdlib and the project's existing Pillow dependency."""
-import base64
 import fcntl
 import io
 import json
@@ -8,12 +7,18 @@ import os
 from pathlib import Path
 import secrets
 import signal
+import ssl
 import subprocess
 import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from PIL import Image, ImageDraw
+from PIL import Image
+from image_preview import get_image, pattern, render_image, verify_preview
+from app_settings import Settings
+from network_settings import SavedWifi
+from network_preferences import NetworkPreferences
+from ota_update import Updater, installed_version
 
 ROOT = Path(__file__).resolve().parent
 DATA = ROOT / 'control_data'
@@ -28,32 +33,10 @@ stopped = False
 duration = 0
 task_kind = 'exposure'
 diagnostic = None
-
-
-def pattern():
-    im = Image.new('L', (2560, 1440))
-    draw = ImageDraw.Draw(im)
-    for x in range(8):
-        for y in range(6):
-            if (x+y) % 2 == 0:
-                draw.rectangle((768+x*128, 336+y*128, 895+x*128, 463+y*128), fill=255)
-    draw.rectangle((1276,160,1283,1279), fill=255)
-    draw.rectangle((512,716,2047,723), fill=255)
-    return im
-
-
-def get_image(payload):
-    if payload.get('image'):
-        raw = base64.b64decode(payload['image'], validate=True)
-        with Image.open(io.BytesIO(raw)) as source:
-            source.load()
-            im = source.convert('L')
-        if im.width > 2560 or im.height > 1440:
-            raise ValueError('图片不得超过 2560×1440；不会自动缩放')
-        canvas = Image.new('L', (2560,1440))
-        canvas.paste(im, ((2560-im.width)//2, (1440-im.height)//2))
-        return canvas
-    return pattern()
+settings = Settings(DATA/'settings.json')
+network = SavedWifi(enabled=os.environ.get('DLP_ALLOW_WIFI_SWITCH') == '1',
+                    preferences=NetworkPreferences(DATA/'network.json'))
+ota = Updater(ROOT, enabled=os.environ.get('DLP_ALLOW_OTA') == '1')
 
 
 def status():
@@ -83,13 +66,28 @@ def status():
     if logfile and not active:
         logfile.close()
         logfile = None
+    ota_state = ota.status()
     return dict(active=active, phase=phase, elapsed=round(time.monotonic()-started,1) if active else 0,
                 seconds=duration, log=log, service_online=True, task_kind=task_kind,
-                hardware=diagnostic)
+                hardware=diagnostic, network_preferences=network.preferences.public(),
+                version=installed_version(ROOT), maintenance=ota_state['busy'], ota=ota_state)
 
 
 class Handler(BaseHTTPRequestHandler):
-    def send(self, code, data, mime='application/json; charset=utf-8'):
+    timeout = 10
+
+    def credentials_encrypted(self):
+        # Informational only: HTTP onboarding is allowed when network writes
+        # are explicitly enabled. Never trust proxy headers to claim TLS.
+        return isinstance(self.connection, ssl.SSLSocket)
+
+    def network_status(self, result=None):
+        result = dict(network.status() if result is None else result)
+        result['credential_transport'] = self.credentials_encrypted()
+        result['can_add'] = bool(result.get('can_add'))
+        return result
+
+    def send(self, code, data, mime='application/json; charset=utf-8', image_meta=None):
         if isinstance(data, dict):
             data = json.dumps(data, ensure_ascii=False).encode()
         elif isinstance(data,str):
@@ -99,6 +97,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header('Content-Length',str(len(data)))
         self.send_header('Cache-Control','no-store')
         self.send_header('X-Content-Type-Options','nosniff')
+        if image_meta is not None:
+            self.send_header('X-Image-Meta', json.dumps(image_meta, ensure_ascii=True))
         self.end_headers()
         self.wfile.write(data)
 
@@ -108,6 +108,24 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path == '/api/status':
             with lock:
                 self.send(200,status())
+        elif self.path == '/api/settings':
+            with lock:
+                self.send(200, settings.public())
+        elif self.path == '/api/ota':
+            if self.headers.get('X-Control-Token') != TOKEN:
+                self.send(403, {'error': '请刷新页面后重试'})
+                return
+            with lock:
+                self.send(200, ota.status())
+        elif self.path == '/api/network':
+            if self.headers.get('X-Control-Token') != TOKEN:
+                self.send(403, {'error': '请刷新页面后重试'})
+                return
+            with lock:
+                if process and process.poll() is None:
+                    self.send(409, {'error': '任务运行中，暂不查询网络'})
+                else:
+                    self.send(200, self.network_status())
         else:
             self.send(404,{'error':'Not found'})
 
@@ -118,10 +136,40 @@ class Handler(BaseHTTPRequestHandler):
             return
         try:
             length = int(self.headers.get('Content-Length','0'))
+            if self.path.startswith(('/api/network/', '/api/ota/')):
+                if not 0 <= length <= 4096:
+                    raise ValueError('新增网络请求过大')
             if length < 0 or length > 12000000:
                 raise ValueError('上传内容过大（上限 12 MB）')
             payload = json.loads(self.rfile.read(length) or b'{}')
+            if not isinstance(payload, dict):
+                raise ValueError('请求必须为 JSON 对象')
             with lock:
+                if self.path not in ('/api/stop', '/api/preview') and ota.status()['busy']:
+                    raise RuntimeError('OTA 更新维护中，暂时禁止曝光和修改设置；若长期无进展，请通过 SSH 检查')
+                if self.path in ('/api/ota/check', '/api/ota/install'):
+                    if process and process.poll() is None:
+                        raise RuntimeError('请先结束曝光或自检，再检查或安装更新')
+                    if network.configuration_pending():
+                        raise RuntimeError('网络设置尚未应用，请等待联网稳定后更新')
+                    self.send(200, ota.check() if self.path.endswith('/check') else ota.install(payload))
+                    return
+                if self.path in ('/api/settings', '/api/network/connect', '/api/network/add', '/api/network/scan', '/api/network/configure'):
+                    if process and process.poll() is None:
+                        self.send(409, {'error': '请先结束曝光或自检再修改设置／网络'})
+                        return
+                    if self.path == '/api/settings':
+                        result = settings.update(payload)
+                    elif self.path == '/api/network/add':
+                        result = network.add(payload)
+                    elif self.path == '/api/network/scan':
+                        result = network.scan(payload)
+                    elif self.path == '/api/network/configure':
+                        result = self.network_status(network.configure(payload))
+                    else:
+                        result = self.network_status(network.connect(payload))
+                    self.send(200, result)
+                    return
                 if self.path == '/api/stop':
                     if process and process.poll() is None:
                         stopped = True
@@ -130,14 +178,18 @@ class Handler(BaseHTTPRequestHandler):
                     return
                 if self.path == '/api/preview':
                     output = io.BytesIO()
-                    get_image(payload).save(output,format='PNG')
-                    self.send(200,output.getvalue(),'image/png')
+                    image, meta = render_image(payload)
+                    image.save(output,format='PNG')
+                    self.send(200,output.getvalue(),'image/png', image_meta=meta)
                     return
                 if self.path not in ('/api/start', '/api/diagnose'):
                     self.send(404,{'error':'Not found'})
                     return
                 if process and process.poll() is None:
                     self.send(409,{'error':'已有任务正在运行'})
+                    return
+                if network.configuration_pending():
+                    self.send(409, {'error': '网络开关设置尚未应用，请先在设置页确认网络状态'})
                     return
                 if self.path == '/api/diagnose':
                     if logfile:
@@ -160,8 +212,11 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError('曝光时间必须为 0.1–120 秒')
                 if not 0 <= pwm <= 1023:
                     raise ValueError('PWM 必须为 0–1023')
-                get_image(payload).save(DATA/'pattern.png')
-                job = dict(seconds=seconds,frames=round(seconds*60),pwm=pwm,image=str(DATA/'pattern.png'))
+                image, meta = render_image(payload)
+                verify_preview(payload, meta)
+                image.save(DATA/'pattern.png')
+                job = dict(seconds=seconds,frames=round(seconds*60),pwm=pwm,image=str(DATA/'pattern.png'),
+                           image_meta=meta, calibration=settings.public()['calibration'])
                 (DATA/'job.json').write_text(json.dumps(job))
                 if logfile:
                     logfile.close()
@@ -174,7 +229,11 @@ class Handler(BaseHTTPRequestHandler):
                 stopped = False
                 duration = job['frames']/60
                 self.send(200,status())
-        except (ValueError,KeyError,OSError,Image.DecompressionBombError) as exc:
+        except PermissionError as exc:
+            self.send(403, {'error': str(exc)})
+        except RuntimeError as exc:
+            self.send(409, {'error': str(exc)})
+        except (ValueError,TypeError,OverflowError,KeyError,OSError,Image.DecompressionBombError) as exc:
             self.send(400,{'error':str(exc)})
 
 
@@ -188,12 +247,48 @@ def shutdown(signum, frame):
     raise SystemExit(0)
 
 
+def make_http_server(port=80, host='0.0.0.0'):
+    try:
+        server = ThreadingHTTPServer((host, port), Handler)
+    except PermissionError as exc:
+        raise PermissionError(
+            f'无法绑定 HTTP 端口 {port}：请按 deploy/README.md 配置 authbind 并更新用户服务；不要用 root 运行网页服务。'
+        ) from exc
+    server.daemon_threads = True
+    return server
+
+
+def make_tls_server(cert, key, port=8443, host='0.0.0.0'):
+    if not cert and not key:
+        return None
+    if not cert or not key:
+        raise ValueError('DLP_TLS_CERT 与 DLP_TLS_KEY 必须同时设置')
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
+    context.load_cert_chain(certfile=cert, keyfile=key)
+    server = ThreadingHTTPServer((host, port), Handler)
+    server.daemon_threads = True
+    server.socket = context.wrap_socket(server.socket, server_side=True, do_handshake_on_connect=False)
+    return server
+
+
 if __name__ == '__main__':
     instance_lock = (DATA/'server.lock').open('w')
     fcntl.flock(instance_lock,fcntl.LOCK_EX | fcntl.LOCK_NB)
     signal.signal(signal.SIGTERM,shutdown)
     signal.signal(signal.SIGINT,shutdown)
-    server = ThreadingHTTPServer(('0.0.0.0',8080),Handler)
-    server.daemon_threads = True
-    print('DLP console listening on port 8080',flush=True)
+    # Bind the privileged HTTP port before starting any threads (authbind).
+    server = None
+    try:
+        server = make_http_server()
+        tls_server = make_tls_server(os.environ.get('DLP_TLS_CERT'), os.environ.get('DLP_TLS_KEY'),
+                                     int(os.environ.get('DLP_TLS_PORT', '8443')))
+    except (OSError, ValueError) as exc:
+        if server:
+            server.server_close()
+        raise SystemExit(f'WISE DLP 启动失败：{exc}') from exc
+    if tls_server:
+        threading.Thread(target=tls_server.serve_forever, daemon=True).start()
+        print(f'WISE DLP HTTPS console listening on port {tls_server.server_port}', flush=True)
+    print(f'WISE DLP console listening on port {server.server_port}',flush=True)
     server.serve_forever()

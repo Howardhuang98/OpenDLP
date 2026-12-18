@@ -1,6 +1,13 @@
 """Exercise HTTP diagnostics with a fake worker and isolated runtime files."""
 import importlib.util
 import json
+import hashlib
+import io
+import shutil
+import ssl
+import subprocess
+import sys
+from types import ModuleType
 from pathlib import Path
 import tempfile
 import threading
@@ -8,20 +15,27 @@ import unittest
 import urllib.error
 import urllib.request
 from unittest.mock import MagicMock, patch
+from PIL import Image
 
 
 class DiagnosticTests(unittest.TestCase):
     def setUp(self):
         spec = importlib.util.spec_from_file_location('web_under_test', Path(__file__).with_name('web_control.py'))
         self.web = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(self.web)
+        # Only __main__ uses the POSIX process lock. HTTP tests do not run it;
+        # an empty module keeps Windows tests isolated without mocking a lock.
+        with patch.dict(sys.modules, {'fcntl': ModuleType('fcntl')} if sys.platform == 'win32' else {}):
+            spec.loader.exec_module(self.web)
         self.folder = tempfile.TemporaryDirectory()
         self.web.DATA = Path(self.folder.name)
+        self.web.settings = self.web.Settings(self.web.DATA/'settings.json')
+        self.web.network = self.web.SavedWifi(enabled=False)
+        self.web.ota = self.web.Updater(self.web.DATA, state_dir=self.web.DATA/'ota-state')
         self.worker = MagicMock()
         self.worker.poll.return_value = None
         self.spawn = patch.object(self.web.subprocess, 'Popen', return_value=self.worker)
         self.popen = self.spawn.start()
-        self.server = self.web.ThreadingHTTPServer(('127.0.0.1', 0), self.web.Handler)
+        self.server = self.web.make_http_server(port=0, host='127.0.0.1')
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
         self.addCleanup(self.cleanup)
@@ -35,13 +49,111 @@ class DiagnosticTests(unittest.TestCase):
         self.spawn.stop()
         self.folder.cleanup()
 
-    def request(self, path, payload=None, token=True):
+    def request(self, path, payload=None, token=True, host=None):
         headers = {'X-Control-Token': self.web.TOKEN} if token else {}
+        if host:
+            headers['Host'] = host
         req = urllib.request.Request(f'http://127.0.0.1:{self.server.server_port}{path}',
                                      data=json.dumps(payload).encode() if payload is not None else None,
                                      headers=headers)
         with urllib.request.urlopen(req) as response:
-            return json.load(response)
+            self.response_headers = response.headers
+            data = response.read()
+            return json.loads(data) if 'application/json' in response.headers['Content-Type'] else data
+
+    def test_editor_preview_matches_saved_exposure_image(self):
+        payload = {'source': 'checkerboard', 'editor': {'scale': 40, 'rotation': 25, 'x': 10, 'invert': True}}
+        png = self.request('/api/preview', payload)
+        meta = json.loads(self.response_headers['X-Image-Meta'])
+        payload['expected_image_sha256'] = meta['sha256']
+        self.request('/api/start', payload)
+        with Image.open(io.BytesIO(png)) as preview, Image.open(self.web.DATA/'pattern.png') as saved:
+            self.assertEqual(preview.tobytes(), saved.tobytes())
+            self.assertEqual(hashlib.sha256(saved.tobytes()).hexdigest(), meta['sha256'])
+        job = json.loads((self.web.DATA/'job.json').read_text())
+        self.assertEqual(job['image_meta'], meta)
+        self.popen.assert_called_once()
+
+    def test_ota_token_task_and_maintenance_guards(self):
+        for path in ('/api/ota/check', '/api/ota/install'):
+            with self.assertRaises(urllib.error.HTTPError) as error:
+                self.request(path, {}, token=False)
+            self.assertEqual(error.exception.code, 403)
+        self.request('/api/diagnose', {})
+        with self.assertRaises(urllib.error.HTTPError) as error:
+            self.request('/api/ota/check', {})
+        self.assertEqual(error.exception.code, 409)
+        self.web.process = None
+        self.web.ota.checking = True
+        for path in ('/api/start', '/api/diagnose', '/api/settings', '/api/network/scan'):
+            with self.assertRaises(urllib.error.HTTPError) as error:
+                self.request(path, {})
+            self.assertEqual(error.exception.code, 409)
+        self.assertFalse(self.request('/api/stop', {})['active'])
+        self.assertTrue(self.request('/api/status')['maintenance'])
+        self.web.ota.checking = False
+        with self.assertRaises(urllib.error.HTTPError) as error:
+            self.request('/api/ota/install', {'confirm': True, 'version': 'v0.2'})
+        self.assertEqual(error.exception.code, 403)
+
+    def test_ota_routes_do_not_need_hardware_or_network_when_mocked(self):
+        with patch.object(self.web.ota, 'check', return_value={'phase': 'checking'}) as check:
+            self.assertEqual(self.request('/api/ota/check', {})['phase'], 'checking')
+            check.assert_called_once()
+        with self.assertRaises(urllib.error.HTTPError) as error:
+            self.request('/api/ota', token=False)
+        self.assertEqual(error.exception.code, 403)
+        self.assertFalse(self.request('/api/ota')['enabled'])
+
+    def test_production_http_defaults_to_port_80_on_all_ipv4_interfaces(self):
+        with patch.object(self.web, 'ThreadingHTTPServer') as server_type:
+            server = self.web.make_http_server()
+            server_type.assert_called_once_with(('0.0.0.0', 80), self.web.Handler)
+            self.assertTrue(server.daemon_threads)
+
+    def test_http_bind_failure_has_deployment_guidance_and_no_port_fallback(self):
+        with patch.object(self.web, 'ThreadingHTTPServer', side_effect=PermissionError('denied')) as server_type:
+            with self.assertRaisesRegex(PermissionError, 'authbind'):
+                self.web.make_http_server()
+            server_type.assert_called_once()
+        with patch.object(self.web, 'ThreadingHTTPServer', side_effect=OSError('address in use')) as server_type:
+            with self.assertRaisesRegex(OSError, 'address in use'):
+                self.web.make_http_server()
+            server_type.assert_called_once()
+
+    def test_manual_target_and_record_through_hardware_http_without_hardware(self):
+        from test_calibration_workflow import observation
+        payload = dict(source='calibration', calibration_stage='verify')
+        with self.assertRaises(urllib.error.HTTPError) as caught:
+            self.request('/api/start', payload)
+        self.assertEqual(caught.exception.code, 400)
+        self.popen.assert_not_called()
+        self.request('/api/preview', payload)
+        meta = json.loads(self.response_headers['X-Image-Meta'])
+        self.assertEqual(meta['calibration_target']['x_px'], 960)
+        payload.update(expected_image_sha256=meta['sha256'], seconds=1, pwm=20)
+        self.request('/api/start', payload)
+        job = json.loads((self.web.DATA/'job.json').read_text())
+        self.assertEqual(job['image_meta']['calibration_target']['stage'], 'verify')
+        self.worker.poll.return_value = 0
+        result = self.request('/api/settings', dict(revision=0, section='calibration', value=observation()))
+        self.assertTrue(result['calibration']['verification_report']['passed'])
+        bad = observation();bad['workflow']['verification']['x_mm'] = 90
+        with self.assertRaises(urllib.error.HTTPError) as caught:
+            self.request('/api/settings', dict(revision=1, section='calibration', value=bad))
+        self.assertEqual(caught.exception.code, 400)
+        self.assertEqual(self.request('/api/settings')['revision'], 1)
+
+    def test_editor_invalid_or_unpreviewed_job_does_not_spawn(self):
+        for payload in ({'source': 'grid', 'editor': {}},
+                        {'source': 'grid', 'editor': {'scale': 50}, 'expected_image_sha256': 'old'},
+                        {'editor': {'rotation': 'bad'}}, {'editor': {'scale': 400}}, []):
+            with self.subTest(payload=payload):
+                with self.assertRaises(urllib.error.HTTPError) as error:
+                    self.request('/api/start', payload)
+                self.assertEqual(error.exception.code, 400)
+        self.popen.assert_not_called()
+        self.assertFalse((self.web.DATA/'pattern.png').exists())
 
     def test_diagnostic_result_and_exposure_exclusion(self):
         initial = self.request('/api/status')
@@ -78,6 +190,159 @@ class DiagnosticTests(unittest.TestCase):
             self.request('/api/diagnose', {}, token=False)
         self.assertEqual(error.exception.code, 403)
         self.popen.assert_not_called()
+
+    def test_settings_and_network_guards(self):
+        value = dict(seconds=15, pwm=80, auto_preview=True, show_grid=False, poll_ms=1500)
+        payload = dict(revision=0, section='defaults', value=value)
+        for path, body in [('/api/settings', payload), ('/api/network', None),
+                           ('/api/network/connect', {'uuid': 'test', 'confirm': True})]:
+            with self.assertRaises(urllib.error.HTTPError) as error:
+                self.request(path, body, token=False)
+            self.assertEqual(error.exception.code, 403)
+        self.assertEqual(self.request('/api/settings', payload)['defaults'], value)
+        self.assertTrue((self.web.DATA/'settings.json').exists())
+        with self.assertRaises(urllib.error.HTTPError) as error:
+            self.request('/api/settings', payload)
+        self.assertEqual(error.exception.code, 409)
+        with patch.object(self.web.network, 'runner') as runner:
+            with self.assertRaises(urllib.error.HTTPError) as error:
+                self.request('/api/network/connect', {'uuid': 'test', 'confirm': True})
+            self.assertEqual(error.exception.code, 403)
+            runner.assert_not_called()
+        self.request('/api/diagnose', {})
+        with patch.object(self.web.network, 'status') as network_status:
+            for path, body in [('/api/settings', dict(payload, revision=1)),
+                               ('/api/network', None), ('/api/network/connect', {})]:
+                with self.assertRaises(urllib.error.HTTPError) as error:
+                    self.request(path, body)
+                self.assertEqual(error.exception.code, 409)
+            network_status.assert_not_called()
+        self.assertEqual(self.request('/api/settings')['revision'], 1)
+
+    def test_http_add_wifi_requires_token_optin_and_idle_not_tls(self):
+        payload = dict(ssid='Test WiFi', password='DemoOnly123!', security='wpa-psk',
+                       hidden=False, autoconnect=True, confirm=True)
+        with self.assertRaises(urllib.error.HTTPError) as error:
+            self.request('/api/network/add', payload, token=False, host='192.168.50.1:80')
+        self.assertEqual(error.exception.code, 403)
+        provisioner = MagicMock(return_value={'submitted': True, 'simulation': False})
+        self.web.network.provisioner = provisioner
+        with self.assertRaises(urllib.error.HTTPError) as error:
+            self.request('/api/network/add', payload, host='192.168.50.1:80')
+        self.assertEqual(error.exception.code, 403)
+        self.web.network.enabled = True
+        provisioner.assert_not_called()
+        response = self.request('/api/network/add', payload, host='192.168.50.1:80')
+        self.assertTrue(response['submitted'])
+        self.assertNotIn(payload['password'], json.dumps(response))
+        provisioner.assert_called_once_with(payload)
+        self.request('/api/diagnose', {})
+        with self.assertRaises(urllib.error.HTTPError) as error:
+            self.request('/api/network/add', payload, host='192.168.50.1:80')
+        self.assertEqual(error.exception.code, 409)
+        provisioner.assert_called_once()
+
+    def test_credential_transport_ignores_proxy_headers(self):
+        handler = object.__new__(self.web.Handler)
+        handler.connection = object()
+        handler.headers = {'Host': 'raspberrypi.local', 'X-Forwarded-Proto': 'https'}
+        handler.client_address = ('192.168.50.2', 1234)
+        self.assertFalse(handler.credentials_encrypted())
+        state = handler.network_status(dict(can_add=True, message='Enabled'))
+        self.assertTrue(state['can_add'])
+        self.assertFalse(state['credential_transport'])
+        self.assertFalse(handler.network_status(dict(can_add=False, message='Disabled'))['can_add'])
+        handler.client_address = ('127.0.0.1', 1234)
+        self.assertFalse(handler.credentials_encrypted())
+        handler.headers['Host'] = '127.0.0.1:9080'
+        self.assertFalse(handler.credentials_encrypted())
+        handler.connection = MagicMock(spec=self.web.ssl.SSLSocket)
+        handler.client_address = ('192.168.50.2', 1234)
+        self.assertTrue(handler.credentials_encrypted())
+
+    def test_http_network_status_exposes_transport_without_disabling_form(self):
+        self.web.network.status = MagicMock(return_value=dict(can_add=True, message='Enabled', profiles=[]))
+        state = self.request('/api/network', host='192.168.50.1:80')
+        self.assertTrue(state['can_add'])
+        self.assertFalse(state['credential_transport'])
+        # Decorating a response must not mutate the provider's cached data.
+        self.assertNotIn('credential_transport', self.web.network.status.return_value)
+
+    def test_network_configure_scan_and_pending_exposure_guard(self):
+        payload = dict(kind='wifi', enabled=False, revision=0, confirm=True)
+        for path, body in [('/api/network/configure', payload), ('/api/network/scan', {})]:
+            with self.assertRaises(urllib.error.HTTPError) as error:
+                self.request(path, body, token=False)
+            self.assertEqual(error.exception.code, 403)
+            with self.assertRaises(urllib.error.HTTPError) as error:
+                self.request(path, body)
+            self.assertEqual(error.exception.code, 403)
+        self.web.network.enabled = True
+        self.web.network.command = MagicMock(return_value='')
+        self.web.network.observer = MagicMock(return_value=dict(available=True, applied_revision=0, hotspot_active=True, wifi_active=False, error=''))
+        self.assertEqual(self.request('/api/network/scan', {})['networks'], [])
+        state = self.request('/api/network/configure', payload)
+        self.assertFalse(state['preferences']['wifi_enabled'])
+        self.assertFalse(state['can_add'])
+        for path in ['/api/start', '/api/diagnose']:
+            with self.assertRaises(urllib.error.HTTPError) as error:
+                self.request(path, {})
+            self.assertEqual(error.exception.code, 409)
+        self.popen.assert_not_called()
+        self.web.network.observer.return_value['applied_revision'] = 1
+        self.request('/api/diagnose', {})
+        for path, body in [('/api/network/configure', dict(payload, revision=1)), ('/api/network/scan', {})]:
+            with self.assertRaises(urllib.error.HTTPError) as error:
+                self.request(path, body)
+            self.assertEqual(error.exception.code, 409)
+
+    def test_tls_listener_optin_and_certificate_validation(self):
+        self.assertIsNone(self.web.make_tls_server(None, None))
+        with self.assertRaises(ValueError):
+            self.web.make_tls_server('cert', None)
+        with self.assertRaises(OSError):
+            self.web.make_tls_server('missing-cert.pem', 'missing-key.pem')
+
+    def test_https_with_verified_test_certificate(self):
+        openssl = shutil.which('openssl')
+        if not openssl and Path('C:/Program Files/Git/usr/bin/openssl.exe').exists():
+            openssl = 'C:/Program Files/Git/usr/bin/openssl.exe'
+        if not openssl:
+            self.skipTest('OpenSSL required only for the local TLS integration test')
+        cert, key = self.web.DATA/'test-cert.pem', self.web.DATA/'test-key.pem'
+        self.spawn.stop()
+        try:
+            subprocess.run([openssl, 'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1',
+                            '-keyout', str(key), '-out', str(cert), '-subj', '/CN=localhost',
+                            '-addext', 'subjectAltName=IP:127.0.0.1,DNS:localhost'],
+                           check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=20)
+        finally:
+            self.spawn.start()
+        server = self.web.make_tls_server(str(cert), str(key), port=0, host='127.0.0.1')
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        self.web.network.enabled = True
+        self.web.network.status = MagicMock(return_value=dict(can_add=True, message='Test', profiles=[]))
+        self.web.network.provisioner = MagicMock(return_value=dict(submitted=True))
+        context = ssl.create_default_context(cafile=str(cert))
+        base = f'https://127.0.0.1:{server.server_port}'
+        headers = {'X-Control-Token': self.web.TOKEN}
+        try:
+            req = urllib.request.Request(base+'/api/network', headers=headers)
+            with urllib.request.urlopen(req, context=context, timeout=5) as response:
+                state = json.load(response)
+            self.assertTrue(state['can_add'])
+            self.assertTrue(state['credential_transport'])
+            payload = dict(ssid='TLS Test', password='DemoOnly123!', security='wpa-psk',
+                           hidden=False, autoconnect=True, confirm=True)
+            req = urllib.request.Request(base+'/api/network/add', data=json.dumps(payload).encode(), headers=headers)
+            with urllib.request.urlopen(req, context=context, timeout=5) as response:
+                self.assertTrue(json.load(response)['submitted'])
+            self.web.network.provisioner.assert_called_once_with(payload)
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join()
 
 
 if __name__ == '__main__':
