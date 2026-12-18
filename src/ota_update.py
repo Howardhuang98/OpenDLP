@@ -22,7 +22,7 @@ import urllib.request
 import uuid
 import zipfile
 
-REPOSITORY = 'Howardhuang98/elegoo-mars-4-dlp-controller'
+REPOSITORY = 'Howardhuang98/OpenDLP'
 API = 'https://api.github.com/repos/' + REPOSITORY
 ASSET = 'wise-dlp-update.zip'
 WEB = 'dlp-control.service'
@@ -65,7 +65,7 @@ class Redirects(urllib.request.HTTPRedirectHandler):
 
 def fetch(url, limit):
     trusted_url(url)
-    request = urllib.request.Request(url, headers={'User-Agent': 'WISE-DLP-OTA',
+    request = urllib.request.Request(url, headers={'User-Agent': 'OpenDLP-OTA',
                                                   'Accept': 'application/vnd.github+json' if url.startswith(API) else 'application/octet-stream'})
     opener = urllib.request.build_opener(Redirects())
     deadline = time.monotonic() + 180

@@ -1,8 +1,12 @@
 # GitHub OTA 更新
 
+项目现名 OpenDLP。为保留更新包格式兼容性，附件继续使用 `wise-dlp-update.zip` / `.sha256`，清单中的 `software` 保留协议值 `WISE DLP`；`wise-dlp-ota.service` 和状态路径也不改名。用户界面名称与这些兼容标识相互独立。服务模板的旧 Description 同样保留，避免仅显示名称变化就触发系统组件基线不匹配。
+
+**仓库更名迁移：**原仓库 `Howardhuang98/elegoo-mars-4-dlp-controller` 已改为 `Howardhuang98/OpenDLP`。旧版 v0.2 更新器严格匹配原仓库附件地址，即使请求成功跳转也会拒绝新路径。已经安装旧版的设备须按部署教程，通过 SSH 安装更名后的当前源码校验包；仅重新安装原 v0.2 Release 附件不会迁移更新源。迁移后可检查新仓库的正式 Release，更新包完整性与来源校验不放宽。
+
 设置 → 软件更新 → **检查更新** → **安装更新** → 确认。树莓派需能访问 GitHub，客户端只负责操作网页。不会自动安装，也不会定时查询。模拟模式只有内存演示，不连接 GitHub 或重启电脑。
 
-固定来源是 `Howardhuang98/elegoo-mars-4-dlp-controller` 的公开正式 Release，不跟踪开发分支、不接受自填仓库／下载地址、不需要 GitHub 密钥。没有 Release 时显示“仓库尚无正式发布”。仅支持 `v0.1`、`v0.2.0` 这样的数字版本，拒绝同版本覆盖、降级和预发行版。
+固定来源是 `Howardhuang98/OpenDLP` 的公开正式 Release，不跟踪开发分支、不接受自填仓库／下载地址、不需要 GitHub 密钥。没有 Release 时显示“仓库尚无正式发布”。仅支持 `v0.1`、`v0.2.0` 这样的数字版本，拒绝同版本覆盖、降级和预发行版。
 
 ## 首次部署与启用
 
@@ -57,7 +61,7 @@ python deploy/prepare_release.py --output-dir .temp/ota-v0.3
 生成 `wise-dlp-update.zip` 和 `wise-dlp-update.zip.sha256`，同一个 Release 必须同时上传两者。工具只在本地打包，**不会**提交／推送／发布。发布前核对包内 VERSION、源码提交、清单和测试；准备好标签并推送正确源码后，可由维护者明确授权执行，例如：
 
 ```powershell
-gh release create v0.3 .temp/ota-v0.3/wise-dlp-update.zip .temp/ota-v0.3/wise-dlp-update.zip.sha256 --repo Howardhuang98/elegoo-mars-4-dlp-controller --verify-tag --title "WISE DLP v0.3" --notes "已审核的版本说明"
+gh release create v0.3 .temp/ota-v0.3/wise-dlp-update.zip .temp/ota-v0.3/wise-dlp-update.zip.sha256 --repo Howardhuang98/OpenDLP --verify-tag --title "OpenDLP v0.3" --notes "已审核的版本说明"
 ```
 
 上述 v0.3 仅为后续发布模板，不表示已经发布或承诺该版本；制作更新包不会自动执行发布。不要使用 GitHub 自动生成的 Source code ZIP 代替更新附件；它没有本项目的部署清单。不要重新上传相同标签的不同内容。`main` 分支的部署文档可以继续修订，已发布标签和附件保持对应原提交，不随文档修订重打包。

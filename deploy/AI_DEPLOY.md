@@ -1,6 +1,8 @@
-# WISE DLP · AI + SSH 部署交接
+# OpenDLP · AI + SSH 部署交接
 
 这是未来部署任务的操作边界与顺序。**准备包不等于已部署**。默认目标是现有 Raspberry Pi OS 上的原服务用户 `hao`，安装到该用户的 `~/dlp-test`，HTTP 80。不要把电脑的模拟服务当作树莓派。
+
+当前发布仓库为 `Howardhuang98/OpenDLP`。执行更名迁移时使用当前源码打包并 SSH 部署，原 v0.2 Release 附件仍内置旧仓库路径，不能完成此次 OTA 更新源迁移。保留来源校验，不通过接受任意仓库／下载地址绕过。
 
 本版含 GitHub OTA。首次用本流程安装会建立 `ota-system.json` 基线；若要启用网页安装更新，另读 [OTA 操作与安全边界](../docs/ota.md)，确认可信网络后设置 `DLP_ALLOW_OTA=1`，保留现有环境变量。不要将“启用 OTA”误认为需要授予 root／sudo。已有 OTA 维护任务时禁止并发 SSH 部署；断电残留维护状态按 OTA 恢复流程处理。
 
@@ -8,7 +10,7 @@
 
 可直接复制，并填写地址：
 
-> 请通过 SSH 将本项目 WISE DLP 部署到 `<树莓派IP>`，用户 `<hao>`。先完整阅读 `deploy/AI_DEPLOY.md` 和 `deploy/README.md`，检查目标身份、连接恢复方式和旧服务，先报告检查结果。使用 `deploy/package.py` 制作当前工作区部署包、核对两端 SHA-256，按 check → install → verify 执行。保留标定、Wi-Fi 配置、日志与已有服务环境变量。不要曝光、运行硬件自检、重启树莓派、修改密码、放宽 sudo/polkit/firewall 或更改网络配置。需要安装软件、授权 80 端口或重启热点时，先说明风险让我确认；缺少权限、任务运行、状态不明或 SSH 主机身份不符就停止。确认现场关光、进入维护窗口后才安装。部署后报告备份 ID、实际访问地址、验证项及未验证项；失败不要盲目重试或删备份。
+> 请通过 SSH 将本项目 OpenDLP 部署到 `<树莓派IP>`，用户 `<hao>`。先完整阅读 `deploy/AI_DEPLOY.md` 和 `deploy/README.md`，检查目标身份、连接恢复方式和旧服务，先报告检查结果。使用 `deploy/package.py` 制作当前工作区部署包、核对两端 SHA-256，按 check → install → verify 执行。保留标定、Wi-Fi 配置、日志与已有服务环境变量。不要曝光、运行硬件自检、重启树莓派、修改密码、放宽 sudo/polkit/firewall 或更改网络配置。需要安装软件、授权 80 端口或重启热点时，先说明风险让我确认；缺少权限、任务运行、状态不明或 SSH 主机身份不符就停止。确认现场关光、进入维护窗口后才安装。部署后报告备份 ID、实际访问地址、验证项及未验证项；失败不要盲目重试或删备份。
 
 ## 1. 连接与安全边界
 
@@ -99,7 +101,7 @@ systemctl --user status dlp-control.service --no-pager
 sudo systemctl status dlp-hotspot.service --no-pager
 ```
 
-`verify` 仅检查服务、HTTP 页面和状态，不验证光输出或网络连通性。无热点时跳过热点 status。HTTP 默认 80，页面应显示 WISE DLP；保留 HTTPS 的设备还需验证原 HTTPS 地址和证书信任。
+`verify` 仅检查服务、HTTP 页面和状态，不验证光输出或网络连通性。无热点时跳过热点 status。HTTP 默认 80，当前源码页面应显示 OpenDLP，原 v0.2 发布包仍显示 WISE DLP；保留 HTTPS 的设备还需验证原 HTTPS 地址和证书信任。
 
 实际客户端还需检查：
 

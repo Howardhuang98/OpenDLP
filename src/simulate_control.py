@@ -242,11 +242,11 @@ def make_server(port=8081, simulation=None, settings_path=None):
 
 
 def main():
-    parser = argparse.ArgumentParser(description='本机 DLP 界面模拟；永不访问硬件')
+    parser = argparse.ArgumentParser(description='OpenDLP 本机界面模拟；永不访问硬件')
     parser.add_argument('--port', type=int, default=8081)
     args = parser.parse_args()
     with make_server(args.port, settings_path=ROOT/'simulation_data'/'settings.json') as server:
-        print(f'SIMULATION ONLY - http://127.0.0.1:{server.server_port}/', flush=True)
+        print(f'OpenDLP SIMULATION ONLY - http://127.0.0.1:{server.server_port}/', flush=True)
         print('No hardware access. Press Ctrl+C to stop.', flush=True)
         try:
             server.serve_forever()

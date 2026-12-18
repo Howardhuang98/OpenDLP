@@ -42,6 +42,13 @@ test('successful changed version requires explicit reload and keeps draft state'
     assert.equal(c.otaRefreshNeeded,true);assert.equal(el('ota-reload').hidden,false);
     assert.equal(c.otaLocked(),true);assert.equal(el('file').value,'draft');
 });
+
+test('OTA status keeps OpenDLP branding in real and simulated page titles',()=>{
+    const {c}=setup();c.renderOTA(available);
+    assert.equal(c.document.title,'OpenDLP v0.1 · 设置');
+    c.simulation=true;c.location.hash='#projection';c.renderOTA(available);
+    assert.equal(c.document.title,'[模拟] OpenDLP v0.1 · 投影');
+});
 test('failed request shows reason and allows retry, simulation labels limitations',async()=>{
     const {c,el}=setup();c.renderOTA(available);c.post=async()=>{throw Error('网络设置尚未应用');};
     await c.otaAction(true);assert.equal(el('ota-message').textContent,'网络设置尚未应用');

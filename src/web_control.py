@@ -286,9 +286,9 @@ if __name__ == '__main__':
     except (OSError, ValueError) as exc:
         if server:
             server.server_close()
-        raise SystemExit(f'WISE DLP 启动失败：{exc}') from exc
+        raise SystemExit(f'OpenDLP 启动失败：{exc}') from exc
     if tls_server:
         threading.Thread(target=tls_server.serve_forever, daemon=True).start()
-        print(f'WISE DLP HTTPS console listening on port {tls_server.server_port}', flush=True)
-    print(f'WISE DLP console listening on port {server.server_port}',flush=True)
+        print(f'OpenDLP HTTPS console listening on port {tls_server.server_port}', flush=True)
+    print(f'OpenDLP console listening on port {server.server_port}',flush=True)
     server.serve_forever()

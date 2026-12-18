@@ -36,7 +36,7 @@ test('direct settings link selects only settings; unknown fragments default to p
     assert.equal(el('projection-page').hidden, true);
     assert.equal(el('settings-page').hidden, false);
     assert.equal(el('nav-settings').attributes['aria-current'], 'page');
-    assert.equal(context.document.title, '[模拟] WISE DLP v0.2 · 设置');
+    assert.equal(context.document.title, '[模拟] OpenDLP v0.2 · 设置');
     context.location.hash = '#unknown'; events.hashchange();
     assert.equal(el('settings-page').hidden, true);
     assert.equal(el('projection-page').hidden, false);
@@ -57,7 +57,7 @@ test('round-trip navigation retains file/preview/drafts and revokes safety confi
         assert.equal(el('image').src, 'blob:test'); assert.equal(el('cal-name').value, 'draft');
         assert.equal(el('start').disabled, true);
     }
-    assert.equal(context.document.title, 'WISE DLP v0.2 · 投影');
+    assert.equal(context.document.title, 'OpenDLP v0.2 · 投影');
 });
 test('busy task keeps shared stop enabled but settings writes locked, even after disconnect', () => {
     const {context, el} = setup('#settings');

@@ -1,6 +1,10 @@
-# WISE DLP 部署教程
+# OpenDLP 部署教程
 
 适用版本：v0.2。以下流程用于现有树莓派上的首次安装、v0.1 升级及后续 SSH 更新，不是烧录新 SD 卡的教程。**准备好安装包不等于已经部署。**
+
+OpenDLP 为新的项目名称。已发布的 v0.2 附件仍显示原 WISE DLP；按当前源码部署才会显示 OpenDLP。部署脚本 `wise_deploy.py`、systemd 服务及其 Description、安装／备份目录和 OTA 协议沿用原标识，不要手工改名，否则可能影响现有设备更新或恢复。
+
+GitHub 仓库已更名为 `Howardhuang98/OpenDLP`。原 v0.2 附件内的 OTA 仍固定旧路径，仓库更名后会因附件来源校验而拒绝更新。首次部署或旧设备迁移建议选择第 3 节的“审核过的当前工作区”打包，通过 SSH 安装当前源码；不要把重新安装原 v0.2 附件当作完成更新源迁移。
 
 唯一推荐安装路径是完整校验包中的 `wise_deploy.py`：**check → install → verify**。不要混用手工复制源码、直接覆盖运行目录或只更新 HTML。AI 代为操作前须阅读 [AI 部署交接](AI_DEPLOY.md)。
 
@@ -75,7 +79,7 @@ test -x /etc/authbind/byport/80 && echo '当前用户具备 80 端口授权'
 
 两种来源选一种，不混用版本：
 
-- **固定 v0.2 发布包**：从本项目 `Howardhuang98/elegoo-mars-4-dlp-controller` 的 v0.2 Release 下载 `wise-dlp-update.zip` 与 `wise-dlp-update.zip.sha256`，核对两者匹配。该 ZIP 也包含 SSH 部署工具。GitHub 自动生成的 Source code ZIP 不是校验部署包。
+- **固定 v0.2 发布包**：从本项目 `Howardhuang98/OpenDLP` 的 v0.2 Release 下载 `wise-dlp-update.zip` 与 `wise-dlp-update.zip.sha256`，核对两者匹配。该 ZIP 也包含 SSH 部署工具。GitHub 自动生成的 Source code ZIP 不是校验部署包。
 - **审核过的当前工作区**：在项目根目录执行下方打包命令。包包含当前磁盘内容，未提交改动也可能进入包；先审阅，不把它误认为固定标签源码。
 
 ```powershell
@@ -189,7 +193,7 @@ hostname -I
 
 - 同一局域网：`http://<树莓派局域网IP>/`。
 - 已有热点：连接 `DLP-Control`，打开 `http://192.168.50.1/`；“无互联网”不妨碍本地控制。
-- 检查名称 WISE DLP、版本、原标定与默认参数是否保留，确认不是“模拟模式”。
+- 当前源码部署应显示 OpenDLP；原 v0.2 发布包仍显示 WISE DLP。核对包的对应版本、原标定与默认参数是否保留，确认不是“模拟模式”。
 - 如果启用了热点，分别从热点和局域网验证，不只看服务 active。
 - 旧的 `:8080` 入口不再使用；原有可选 HTTPS 仍须单独验证证书和入口。
 

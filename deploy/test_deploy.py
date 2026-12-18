@@ -32,6 +32,9 @@ class PackageTests(unittest.TestCase):
             self.assertGreater(count, 20)
             source = Path(folder)/'bundle'
             with zipfile.ZipFile(archive) as z:
+                # Rebranding must remain installable by existing v0.2 updaters.
+                self.assertEqual(json.loads(z.read('manifest.json'))['software'], 'WISE DLP')
+                self.assertIn(b'<h1>OpenDLP</h1>', z.read('src/control.html'))
                 self.assertFalse(any('control_data' in n or 'simulation_data' in n or '__pycache__' in n for n in z.namelist()))
                 self.assertFalse(any(b'\r\n' in z.read(n) for n in z.namelist()))
                 z.extractall(source)

@@ -139,7 +139,7 @@ class Deployment:
         state = unit_value(WEB, 'ActiveState')
         pid = int(unit_value(WEB, 'MainPID') or '0')
         own_ports = []
-        # ss PID ownership prevents treating an unrelated HTTP server as WISE DLP.
+        # ss PID ownership prevents treating an unrelated HTTP server as OpenDLP.
         for port in [80, 8080]:
             listeners = run('sudo', '-n', 'ss', '-H', '-ltnp', f'sport = :{port}')
             if not listeners:
@@ -207,7 +207,7 @@ class Deployment:
         opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
         with opener.open(f'http://127.0.0.1:{port}/', timeout=3) as response:
             html = response.read(300000).decode('utf-8')
-        if 'WISE DLP' not in html and 'DLP' not in html:
+        if 'OpenDLP' not in html and 'DLP' not in html:
             raise RuntimeError('Unexpected console page')
         print(f'HTTP {port}: OK; service online; active={data["active"]}. No hardware action performed.')
 

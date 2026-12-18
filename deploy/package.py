@@ -36,6 +36,8 @@ def payload(root):
 
 def build(root, destination):
     files = payload(root)
+    # Wire-format identifier: existing v0.2 updaters require this legacy value.
+    # The display name is OpenDLP; changing this field would break upgrades.
     manifest = {'schema': 1, 'software': 'WISE DLP',
                 'files': {name: hashlib.sha256(data).hexdigest() for name, data in files.items()}}
     destination.parent.mkdir(parents=True, exist_ok=True)

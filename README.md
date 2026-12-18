@@ -1,8 +1,10 @@
-# WISE DLP · v0.2
+# OpenDLP · v0.2
 
 用于实验室的 Elegoo Mars 4 DLP 网页控制程序。树莓派通过 GPIO、I²C 和 SPI 驱动投影模块，电脑或手机通过浏览器编辑图案、标定尺寸和执行单次曝光。
 
 当前版本：**v0.2**。版本见 [VERSION](VERSION)，更新内容见 [CHANGELOG.md](CHANGELOG.md)。支持本机模拟；尚未完成树莓派与 DLP 实机验收。
+
+项目现名 **OpenDLP**（原 WISE DLP），GitHub 仓库为 `Howardhuang98/OpenDLP`。本次更名尚未发布新版本；已发布的 v0.2 标签与附件保留原内容，不覆盖重发。服务名、安装／备份路径和 OTA 包协议保持不变。旧版 OTA 固定了原仓库路径，已安装设备需通过 SSH 部署当前源码以迁移更新源，不能依赖旧地址跳转。
 
 ## 从这里开始
 

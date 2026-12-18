@@ -100,6 +100,11 @@ class ArchiveTests(unittest.TestCase):
 
 
 class ReleaseTests(unittest.TestCase):
+    def test_renamed_repository_is_shared_by_real_and_simulated_ota(self):
+        self.assertEqual(ota.REPOSITORY, 'Howardhuang98/OpenDLP')
+        self.assertEqual(ota.API, 'https://api.github.com/repos/Howardhuang98/OpenDLP')
+        self.assertEqual(SimulatedOTA().status()['repository'], ota.REPOSITORY)
+
     def test_no_release_and_errors(self):
         responses = [urllib.error.HTTPError('', 404, '', {}, None),
                      json.dumps({'full_name': ota.REPOSITORY, 'private': False}).encode()]
