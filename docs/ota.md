@@ -50,17 +50,17 @@ systemctl --user restart dlp-control.service
 先人工更新 `VERSION`、CHANGELOG，完成测试并审阅待发布内容。附件由当前工作区生成，必须确保对应源码提交与标签一致。不要把未审核的本地文件发布出去。
 
 ```powershell
-# 示例：VERSION 已改为 v0.2，目录必须尚不存在。
-python deploy/prepare_release.py --output-dir .temp/ota-v0.2
+# 后续版本示例：VERSION 已人工更新为 v0.3，目录必须尚不存在。
+python deploy/prepare_release.py --output-dir .temp/ota-v0.3
 ```
 
 生成 `wise-dlp-update.zip` 和 `wise-dlp-update.zip.sha256`，同一个 Release 必须同时上传两者。工具只在本地打包，**不会**提交／推送／发布。发布前核对包内 VERSION、源码提交、清单和测试；准备好标签并推送正确源码后，可由维护者明确授权执行，例如：
 
 ```powershell
-gh release create v0.2 .temp/ota-v0.2/wise-dlp-update.zip .temp/ota-v0.2/wise-dlp-update.zip.sha256 --repo Howardhuang98/elegoo-mars-4-dlp-controller --verify-tag --title "WISE DLP v0.2" --notes "已审核的版本说明"
+gh release create v0.3 .temp/ota-v0.3/wise-dlp-update.zip .temp/ota-v0.3/wise-dlp-update.zip.sha256 --repo Howardhuang98/elegoo-mars-4-dlp-controller --verify-tag --title "WISE DLP v0.3" --notes "已审核的版本说明"
 ```
 
-上述是后续发布模板，后续制作更新包不会自动执行发布。不要使用 GitHub 自动生成的 Source code ZIP 代替更新附件；它没有本项目的部署清单。不要重新上传相同标签的不同内容。
+上述 v0.3 仅为后续发布模板，不表示已经发布或承诺该版本；制作更新包不会自动执行发布。不要使用 GitHub 自动生成的 Source code ZIP 代替更新附件；它没有本项目的部署清单。不要重新上传相同标签的不同内容。`main` 分支的部署文档可以继续修订，已发布标签和附件保持对应原提交，不随文档修订重打包。
 
 ## 失败、断电与 SSH 恢复
 

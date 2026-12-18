@@ -1,146 +1,324 @@
-# v0.2 安装、更新与回退
+# WISE DLP 部署教程
 
-以下命令在树莓派 Linux 中执行。当前运行用户为 `hao`，安装目录为 `/home/hao/dlp-test`；文中的 `$HOME` 指树莓派当前用户的主目录。
+适用版本：v0.2。以下流程用于现有树莓派上的首次安装、v0.1 升级及后续 SSH 更新，不是烧录新 SD 卡的教程。**准备好安装包不等于已经部署。**
 
-**AI + SSH 部署入口：**优先阅读 [AI 部署交接](AI_DEPLOY.md)，使用 `package.py` 打包、`wise_deploy.py check/install/verify/rollback` 执行可核对的部署。脚本保留原配置及备份，不自动安装依赖或扩大权限。下文提供环境准备和人工恢复说明；不要在同一次部署混用脚本与手工覆盖。
+唯一推荐安装路径是完整校验包中的 `wise_deploy.py`：**check → install → verify**。不要混用手工复制源码、直接覆盖运行目录或只更新 HTML。AI 代为操作前须阅读 [AI 部署交接](AI_DEPLOY.md)。
 
-## 1. 环境与接口
+## 1. 先确认环境与恢复入口
 
-当前基线来自 Raspberry Pi OS / Debian 13 的 SD 卡，Python 3.13。现有卡上的依赖已经核对；全新系统需要安装：
+| 项目 | 要求 |
+| --- | --- |
+| 系统 | 当前基线为 Raspberry Pi OS / Debian 13、Python 3.13；其他系统／树莓派型号需另行验证 |
+| 硬件 | 对应 HAT 与 DLP；I²C、SPI、GPIO 权限和接线应已核对 |
+| 账号 | 以原普通服务用户 SSH 登录，原 SD 卡示例为 `hao`；不要 `sudo python3` |
+| 安装路径 | 该用户的 `~/dlp-test`；用户服务在 `~/.config/systemd/user/dlp-control.service` |
+| 访问 | 实机 HTTP 80；模拟默认 8081，两者不是同一服务 |
+| 安全 | 现场确认光源关闭、任务空闲、无人操作；部署不自动曝光或自检 |
+| 恢复 | 优先有线 SSH 或本地键盘／显示器；更新热点可能断开热点和上游 Wi-Fi 连接 |
+
+只有 SD 卡、没有可访问的树莓派时，可以本机打包和模拟，但无法完成下面的实机检查、安装与验收。
+
+在树莓派 SSH 终端核对身份：
+
+```bash
+hostname
+id
+cat /proc/device-tree/model
+systemctl --user status dlp-control.service --no-pager
+systemctl status dlp-hotspot.service --no-pager
+```
+
+首次安装可能显示 unit not found；已有服务则记录运行账号、端口和热点状态。SSH 主机密钥不符时先核对，不关闭主机校验或自动删除旧记录。自定义安装目录、符号链接、服务启动覆盖需先人工审核，不强行套用此流程。
+
+## 2. 一次性系统准备（树莓派 Bash）
+
+已有环境先检查，只补缺项。安装依赖、改权限、改启动配置和重启须单独确认；部署脚本不会自动执行这些操作。
+
+### 依赖与设备接口
 
 ```bash
 sudo apt update
-sudo apt install python3 python3-numpy python3-pil python3-rpi.gpio python3-smbus python3-spidev
+sudo apt install python3 python3-numpy python3-pil python3-rpi.gpio python3-smbus python3-spidev authbind
 sudo raspi-config nonint do_i2c 0
 sudo raspi-config nonint do_spi 0
-```
-
-使用本项目对应的 HAT 与树莓派配置，不假定任意树莓派型号都兼容现有 GPIO 库。
-
-检查 `/boot/firmware/config.txt` 中的 `dtparam=i2c_arm=on`、`dtparam=spi=on`。在 `/boot/firmware/cmdline.txt` 的现有单行末尾加入 `spidev.bufsiz=65536`，已经存在时不要重复添加。旧系统的文件可能位于 `/boot/`。接口或启动参数变更后需要重启。
-
-运行用户须有 `gpio`、`i2c`、`spi` 设备访问权限。首次配置可执行：
-
-```bash
 sudo usermod -aG gpio,i2c,spi "$USER"
-```
-
-重新登录或重启后生效。不要为了绕过设备权限而把网页服务整体改为 root 运行。
-
-## 2. 从电脑传输项目
-
-在 Windows 的本项目根目录打开 PowerShell，连接热点后执行：
-
-```powershell
-ssh hao@192.168.50.1 'mkdir -p /home/hao/dlp-upload'
-scp -r .\src .\deploy .\docs .\VERSION hao@192.168.50.1:/home/hao/dlp-upload/
-ssh hao@192.168.50.1
-```
-
-如使用局域网，把地址换成树莓派实际 IP。此步骤只传输到暂存目录；不会自动更新运行中的服务。重复 SCP 会保留目标目录中已有的多余文件，后续大版本更新宜使用新的暂存目录。
-
-然后在树莓派执行：
-
-```bash
-cd /home/hao/dlp-upload
-```
-
-也可以使用已经下载到树莓派的 v0.2 仓库根目录，后续步骤相同。
-
-## 3. 备份并安装
-
-先在网页结束任务并确认光源已关闭。当前实机 HTTP 改为 80；首次安装及从旧版 8080 更新，都须先完成下面的端口授权。模拟服务不需要此配置。
-
-### 80 端口的一次性授权
-
-以运行网页服务的普通用户登录（本项目为 `hao`），不要在 root 登录会话执行整段安装。仅通过以下 `sudo` 命令配置授权：
-
-```bash
-sudo apt install authbind
-# 若已有监听者，先查清用途，不要直接停止其他服务。
-sudo ss -ltnp 'sport = :80'
-
-# 仅新建不存在的授权文件；已有文件或符号链接不覆盖。
-if sudo test -e /etc/authbind/byport/80 || sudo test -L /etc/authbind/byport/80; then
-    sudo ls -l /etc/authbind/byport/80
-    echo '已有 80 端口授权；请管理员确认当前服务用户有执行权限，再继续。'
-else
-    sudo install -o "$USER" -g "$(id -gn)" -m 0500 /dev/null /etc/authbind/byport/80
-fi
-```
-
-确认 80 端口空闲且当前用户可执行 `/etc/authbind/byport/80` 后继续。`authbind` 仅授权这个用户绑定 80，不给 Python 解释器设置全局 capability，不放宽系统所有低端口权限；网页和曝光工作进程仍以原普通用户运行。此授权是用户级，不是只限定一个脚本。参考 Debian `authbind(1)` 手册。
-
-在仓库根目录或上传暂存目录执行：
-
-```bash
-# 首次安装没有服务时跳过停止。
-if systemctl --user cat dlp-control.service >/dev/null 2>&1; then
-    systemctl --user stop dlp-control.service
-fi
-
-# 保留现有源码、参数、日志；备份目录名带时间。
-if [ -d "$HOME/dlp-test" ]; then
-    cp -a "$HOME/dlp-test" "$HOME/dlp-test.backup-$(date +%Y%m%d-%H%M%S)"
-fi
-if [ -f "$HOME/.config/systemd/user/dlp-control.service" ]; then
-    cp -a "$HOME/.config/systemd/user/dlp-control.service" "$HOME/.config/systemd/user/dlp-control.service.backup-$(date +%Y%m%d-%H%M%S)"
-fi
-
-mkdir -p "$HOME/dlp-test" "$HOME/.config/systemd/user"
-cp src/*.py src/control.html VERSION "$HOME/dlp-test/"
-cp -R src/UV_projector src/network "$HOME/dlp-test/"
-cp deploy/dlp-control.service "$HOME/.config/systemd/user/"
-cp docs/web-control.md "$HOME/dlp-test/使用说明书.md"
-
-systemctl --user daemon-reload
-systemctl --user enable --now dlp-control.service
 sudo loginctl enable-linger "$USER"
 ```
 
-`src/` 的内容对应运行目录，不是在运行目录下再套一层 `src/`。运行时的 `control_data/` 保留；复制不会删除旧版本多余文件。仓库整理没有自动修改 SD 卡上的安装目录。
+检查 `/boot/firmware/config.txt` 中 I²C/SPI 已启用。在 `/boot/firmware/cmdline.txt` 的**原有单行**中加入 `spidev.bufsiz=65536`；已有时不重复添加，不覆盖其他启动参数。旧系统文件可能位于 `/boot/`。接口和启动参数调整后安排经确认的重启；组权限需重新登录／重启生效。
 
-`enable-linger` 让用户服务在没有 SSH 登录时仍能启动。服务实际启动 `%h/dlp-test/web_control.py`。
+`enable-linger` 让用户服务在未登录 SSH 时仍能运行。安装依赖应使用系统 `/usr/bin/python3`，不要只把依赖装进电脑或虚拟环境。
 
-新版 `ExecStart` 使用 `/usr/bin/authbind /usr/bin/python3 -u ...`。已有 Wi-Fi／TLS 的 Environment 覆盖配置应保留；用 `systemctl --user cat dlp-control.service` 检查是否有自定义 `ExecStart` 覆盖了新模板。直接执行 `python3 web_control.py` 未经过 authbind，在限制低端口的系统上会失败；手动诊断需用 `authbind /usr/bin/python3 -u web_control.py`，且不能与服务同时运行。权限不足或端口占用时明确启动失败，不回退到 8080，也不自动提权。
+### HTTP 80 端口授权
 
-**旧版升级还必须更新系统已安装的热点脚本**：新版检查 `http://127.0.0.1/api/status`，旧版仍检查 8080，混用会让网络控制无法正常工作。网页 80 端口验证成功后，按 [更新热点脚本](../docs/concurrent-wifi.md#更新热点脚本) 更新并重启热点服务。先备份 `/usr/local/lib/dlp-hotspot.py` 及服务文件；使用有线网络或本地终端完成切换，重启热点可能断开当前 SSH。不要只更新 HTML 或只复制 `src/network/` 就认为迁移完成。
-
-## 4. 验证
+先检查监听者。若已有服务占用 80，确认其用途，不直接停止：
 
 ```bash
+sudo ss -ltnp 'sport = :80'
+```
+
+在原普通服务用户的终端执行以下授权检查，不在 root 登录会话执行。已有授权文件或符号链接不覆盖：
+
+```bash
+if sudo test -e /etc/authbind/byport/80 || sudo test -L /etc/authbind/byport/80; then
+    sudo ls -l /etc/authbind/byport/80
+    echo '已有授权：请管理员确认当前服务用户有执行权限。'
+else
+    sudo install -o "$USER" -g "$(id -gn)" -m 0500 /dev/null /etc/authbind/byport/80
+fi
+test -x /etc/authbind/byport/80 && echo '当前用户具备 80 端口授权'
+```
+
+`authbind` 是用户级端口授权，不是只授权某个脚本。不要将网页改为 root、给 Python 设置全局 capability，或放开所有低端口。标准服务通过 `/usr/bin/authbind /usr/bin/python3` 启动；不成功时不会自动改回 8080。
+
+## 3. 准备安装包（电脑 PowerShell）
+
+两种来源选一种，不混用版本：
+
+- **固定 v0.2 发布包**：从本项目 `Howardhuang98/elegoo-mars-4-dlp-controller` 的 v0.2 Release 下载 `wise-dlp-update.zip` 与 `wise-dlp-update.zip.sha256`，核对两者匹配。该 ZIP 也包含 SSH 部署工具。GitHub 自动生成的 Source code ZIP 不是校验部署包。
+- **审核过的当前工作区**：在项目根目录执行下方打包命令。包包含当前磁盘内容，未提交改动也可能进入包；先审阅，不把它误认为固定标签源码。
+
+```powershell
+$deployBundle = ".temp/wise-dlp-$(Get-Date -Format yyyyMMdd-HHmmss).zip"
+python deploy/package.py --output $deployBundle
+if ($LASTEXITCODE -ne 0) { throw '打包失败，停止部署' }
+Get-FileHash -Algorithm SHA256 $deployBundle
+```
+
+记录完整 SHA-256。脚本统一文本换行为 LF，并生成逐文件 `manifest.json`；不收集运行数据、模拟设置、隐藏文件和缓存。同名文件拒绝覆盖，每次重新打包使用新文件名。SHA-256 用于完整性检查，不是独立数字签名；只使用自己审核打出的包或信任的正式发布附件。
+
+如果使用下载附件，把下面上传流程的 `$deployBundle` 设为实际下载的 ZIP 完整路径。发布包固定对应 v0.2 标签；`main` 上的教程可能有后续修订，不能因此覆盖同一标签的发布附件。
+
+## 4. 上传与校验
+
+**电脑 PowerShell**：按提示填写实际账号和 IP，不使用尖括号占位符。SSH 登录提示的主机身份须自行确认。
+
+```powershell
+$piTarget = Read-Host '输入树莓派 SSH 目标，例如 hao@192.168.50.1'
+$piStage = ssh $piTarget 'mktemp -d "$HOME/wise-stage.XXXXXXXX"'
+if ($LASTEXITCODE -ne 0) { throw '创建暂存目录失败' }
+$piStage = ($piStage | Select-Object -Last 1).Trim()
+Write-Host "树莓派暂存目录：$piStage"
+scp $deployBundle "${piTarget}:${piStage}/release.zip"
+if ($LASTEXITCODE -ne 0) { throw '上传失败，停止部署' }
+ssh $piTarget
+```
+
+记下打印的暂存目录，后续恢复还要使用。上传不会修改运行目录。
+
+**树莓派 Bash**：输入刚才的绝对路径，先比对哈希，匹配后才解压。
+
+```bash
+read -r -p '粘贴本次暂存目录绝对路径：' stage_dir
+cd -- "$stage_dir" || exit 1
+sha256sum release.zip
+```
+
+必须与电脑端 SHA-256 完全一致；不一致立即停止。核对成功后，确认此暂存目录内没有旧 `bundle`，再执行：
+
+```bash
+test ! -e bundle || { echo 'bundle 已存在，请检查，不覆盖'; exit 1; }
+python3 -m zipfile -e release.zip bundle
+cd bundle || exit 1
+python3 deploy/wise_deploy.py --help
+```
+
+后续所有 `wise_deploy.py` 命令均在这个**完整解压包根目录**执行，不在 `~/dlp-test` 中执行。安装前还会核对逐文件清单。保留整个暂存目录，供回退使用。
+
+## 5. 预检查与安装（树莓派 Bash）
+
+### 先检查，不改服务
+
+```bash
+sudo -v
+python3 deploy/wise_deploy.py check
+```
+
+`sudo -v` 由用户在 SSH 终端输入密码，脚本仅调用已有授权下的 `sudo -n`。即使没有热点，检查端口归属也需要该授权；不能新增 NOPASSWD 绕过。`check` 核对身份、布局、依赖、设备访问、linger、端口授权、清单、服务归属和任务状态，不发出曝光／自检命令。
+
+只有输出 `CHECK OK` 且退出码为 0 才继续。遇到权限不足、端口被其他程序占用、状态不明或 OTA 维护中，先解决原因，不强制安装。
+
+### 在维护窗口安装
+
+需重启热点时，在有线／本地恢复条件下使用持续会话。已有 `tmux` 时可运行 `tmux new -s wise-deploy`，在新会话中重新进入刚才的 `bundle` 目录并执行 `sudo -v` 和 `check`。缺少 tmux 时，先获得安装批准，或使用本地终端。不要在可能断线的普通热点 SSH 会话中直接更新热点。
+
+根据 `check` 输出的 `hotspot installed` 选择**其中一条**：
+
+```bash
+# False：没有安装系统热点服务
+python3 deploy/wise_deploy.py install --confirm-idle
+```
+
+```bash
+# True：已有系统热点服务，且已确认允许重启网络和恢复方式
+python3 deploy/wise_deploy.py install --confirm-idle --allow-network-restart
+```
+
+`--confirm-idle` 表示已经人工确认现场关光、无人操作；`--allow-network-restart` 表示已经取得网络重启许可，不能代替授权。已有热点即使当前停止，也需要第二个参数。
+
+安装过程会：
+
+1. 输出 `Backup ID` 和回退命令，记录后再继续观察。
+2. 备份旧应用、用户服务及已有系统热点组件；保留标定、默认设置、网络偏好和日志。
+3. 安装完整运行代码、HTTP 80 用户服务及 `ota-system.json` 基线。
+4. 更新**已安装**的系统热点脚本／服务，保持原热点运行状态，不创建 Wi-Fi 配置。
+5. 启动网页并检查 HTTP；不曝光、不自检、不重启整机。
+
+备份位置：`~/.local/state/wise-dlp/deployments/<备份ID>/`。完整旧应用在 `old-app`；新运行目录只接收清单中的源码、VERSION、LICENSE、OTA 基线和原 `control_data`。其他自定义文件留在备份，依赖它们时须先审核迁移。
+
+**v0.1 升级到这里就完成了代码、端口和已有热点服务的统一迁移**，不要再执行旧教程的 `cp` 或重复更新热点。Environment 类型的 Wi-Fi／TLS 覆盖配置保留；不兼容的启动／安全覆盖会被阻止。
+
+安装失败保留备份和记录，**不会自动回退**。断线后先恢复连接，使用 `tmux attach -t wise-deploy` 查看原安装会话；不要重复启动安装。
+
+## 6. 验收与访问
+
+**树莓派 Bash**：
+
+```bash
+python3 deploy/wise_deploy.py verify
 cat "$HOME/dlp-test/VERSION"
 systemctl --user status dlp-control.service --no-pager
 journalctl --user -u dlp-control.service -n 50 --no-pager
-curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1/
-cd "$HOME/dlp-test"
-python3 -m unittest -v test_controller_startup.py test_exposure_worker.py test_web_diagnostic.py
+curl --fail --silent --show-error -o /dev/null -w '%{http_code}\n' http://127.0.0.1/
+hostname -I
 ```
 
-版本文件应为 `v0.2`，页面应返回 HTTP 200。以上测试不实际曝光。随后从浏览器打开控制台，先运行不曝光自检，再按实验室步骤验证图案和曝光。
+安装 v0.2 时版本应为 `v0.2`、页面返回 200、验证报告 `HTTP 80: OK`。`hostname -I` 可能返回多个地址，按局域网／热点接口选择实际 IP。
 
-热点入口为 `http://192.168.50.1/`，局域网入口为 `http://<树莓派IP>/`，不再需要输入端口；旧的 `:8080` 地址不再提供服务。若有防火墙，只在可信实验网络开放 TCP 80，不向公网暴露。HTTPS 可选入口仍为 8443，HTTP 不会因更换端口变成加密连接。本机模拟默认 8081，现有 8086 演练不受影响。
+**客户端浏览器**：
 
-## 5. 可选热点
+- 同一局域网：`http://<树莓派局域网IP>/`。
+- 已有热点：连接 `DLP-Control`，打开 `http://192.168.50.1/`；“无互联网”不妨碍本地控制。
+- 检查名称 WISE DLP、版本、原标定与默认参数是否保留，确认不是“模拟模式”。
+- 如果启用了热点，分别从热点和局域网验证，不只看服务 active。
+- 旧的 `:8080` 入口不再使用；原有可选 HTTPS 仍须单独验证证书和入口。
 
-新增的“网页添加 Wi-Fi”需一次性配置 `python3-dbus`、服务用户的 NetworkManager 权限及 `DLP_ALLOW_WIFI_SWITCH=1`；之后可直接在普通 HTTP 网页填写 SSID 和密码，不再要求 HTTPS／SSH 隧道。HTTP 密码传输不加密，仅用于可信受控网络；HTTPS／SSH 仍可选用。详见 [联网部署说明](../docs/calibration-settings.md#实机一次性部署)。本次源码更新不会自动修改系统权限、证书或网络。
+`verify` 只验软件服务／HTTP，不触发自检，不证明网络切换、光输出或物理关光正常。硬件自检、测试曝光和断电测试均应在实验室防护及单独授权下进行。
 
-热点另需 NetworkManager、`iw` 与 `dnsmasq-base`。安装／更新步骤见 [热点说明](../docs/concurrent-wifi.md)。单纯复制 `src/network/` 不会替换 `/usr/local/lib/dlp-hotspot.py` 或系统服务文件。
+## 7. 可选：首次建立热点
 
-“自身热点／连接 Wi-Fi”两个开关与默认网络选择要求同步部署 `network_preferences.py` 并更新已安装的热点脚本。新脚本发布 v2 心跳；旧服务下页面明确禁用开关。开关默认均开启，实机选择持久化到 `control_data/network.json`，不保存密码。点击“搜索 Wi-Fi”还需服务用户具有扫描权限。首次实机验收请通过有线或本地终端验证两个开关、重启恢复、默认网络不可用及同信道热点并发，再用于实验。
-
-## 6. 回退
-
-新增的网页 OTA 需要先由 `wise_deploy.py` 安装本版代码建立基线，并在用户服务中显式启用；正式发布附件准备、使用和恢复步骤见 [OTA 说明](../docs/ota.md)。下面的旧版手动备份恢复不适用于未完成的 OTA 事务，遇到 OTA 维护状态请先按该说明恢复。
-
-找到需要恢复的 `$HOME/dlp-test.backup-时间戳`，先停止网页服务。将当前 `$HOME/dlp-test` 改名保留，再把选定备份复制为 `$HOME/dlp-test`，随后启动服务：
+已有 SD 卡热点或 `check` 显示已安装时**跳过本节**。脚本安装步骤已负责更新它，不要卸载重装。只有确认没有现成系统热点服务／同名网络配置，网页 HTTP 80 可用、设备空闲并有恢复入口时，才执行：
 
 ```bash
-systemctl --user stop dlp-control.service
-# 在树莓派上完成上面描述的目录恢复后：
-systemctl --user start dlp-control.service
+sudo apt install network-manager iw dnsmasq-base
+sudo bash "$HOME/dlp-test/network/install-hotspot.sh"
 ```
 
-v0.2 没有改变网页服务的启动路径。热点是独立系统服务，回退程序目录不会自动回退热点；如需撤销热点，按热点说明操作。不要通过当前热点连接卸载热点后，仍假定 SSH 会保持连接。
+它创建 `dlp-concurrent-ap` 配置、`DLP-Control` 开放热点（192.168.50.1），并启用系统 `dlp-hotspot.service`。同名配置存在时会拒绝；先检查来源，不为了绕过错误而删除。并发运行要求网卡支持 managed + AP，当前实现由 `wlan0` 联网、`ap0` 同信道提供热点，不保证任意网卡都兼容。
 
-从 80 回退到旧版 8080 时，要成套恢复源码、用户服务模板和系统热点脚本，并执行用户／系统 `daemon-reload` 后重启对应服务；浏览器重新使用 `:8080`。保留 Wi-Fi／TLS 覆盖配置。80 授权不会随源码回退自动撤销；如不再使用，应由管理员核对授权文件确为本项目创建且无其他用途后撤销，不要删除已有共享授权。
+```bash
+systemctl status dlp-hotspot.service --no-pager
+sudo journalctl -u dlp-hotspot.service -n 50 --no-pager
+nmcli device status
+```
+
+首次建立的热点不在之前应用安装的旧系统备份中；应用回退不会替你撤销这项额外配置。维护与撤销见 [热点说明](../docs/concurrent-wifi.md)。
+
+## 8. 可选：网页 Wi-Fi 与 OTA
+
+### 准备 Wi-Fi 权限
+
+热点／连接 Wi-Fi 的保存偏好默认均开启，但**网页网络写操作默认禁用**。若希望在网页搜索、填密码和连接网络，先配置：
+
+```bash
+sudo apt install network-manager python3-dbus
+nmcli general permissions
+```
+
+管理员须确认原服务用户具备 NetworkManager 的 `settings.modify.system`、`network-control` 及 Wi-Fi 扫描权限；创建网络时仅接受 `GetPermissions` 的 `yes`，不接受 `auth`／`no`。权限不足交由管理员按设备策略处理，不设置所有用户可用的宽泛 polkit 规则，不把网页改成 root。
+
+双开关／默认网络还需要系统热点控制器的新鲜 v2 心跳。未安装该控制器的纯局域网部署不能只设置环境变量就获得完整网络面板功能。
+
+### 启用所需功能
+
+在原服务用户终端编辑覆盖配置，**保留已有 Wi-Fi／TLS 环境变量**：
+
+```bash
+systemctl --user edit dlp-control.service
+```
+
+只加入确实需要的行；两项互相独立：
+
+```ini
+[Service]
+Environment=DLP_ALLOW_WIFI_SWITCH=1
+Environment=DLP_ALLOW_OTA=1
+```
+
+确认设备空闲后执行：
+
+```bash
+systemctl --user daemon-reload
+systemctl --user restart dlp-control.service
+```
+
+保存浏览器草稿再刷新，获取新的请求令牌。
+
+- **Wi-Fi**：设置 → 搜索 Wi-Fi → 选择网络、填密码 → 添加并连接 → 刷新确认 IP；需要默认连接时再“设为默认”。提交成功不等于已联网。暂不支持企业／802.1X 认证和门户网页登录。切换或关闭网络可能立刻断线，没有自动回退。
+- **OTA**：设置 → 软件更新 → 检查更新 → 确认安装。固定抓取本项目 GitHub 正式 Release 的 ZIP 和校验附件，不跟随 `main`，不定时检查、不自动安装。同为 v0.2 显示无新版本是正常的，需等待更高版本。
+- OTA 仅更新兼容应用代码，不安装系统依赖、不修改系统服务／热点组件。基线不匹配时走 SSH，不手工伪造 `ota-system.json`。
+
+HTTP 可直接提交 Wi-Fi 密码，但传输不加密；网页无账户认证，任何可访问控制台的人可能执行已启用的操作。仅在可信受控网络启用，不开放公网端口。HTTPS／SSH 隧道仍可选。细节见 [网络权限与传输说明](../docs/calibration-settings.md#实机一次性部署) 和 [OTA 说明](../docs/ota.md)。
+
+## 9. 失败与回退
+
+### SSH 部署失败／需回旧版
+
+保留暂存包、备份和 `record.json`，先确认失败阶段及光源关闭。进入本次完整解压包根目录，输入安装时记录的真实备份 ID：
+
+```bash
+read -r -p '输入本次 Backup ID：' backup_id
+cat "$HOME/.local/state/wise-dlp/deployments/$backup_id/record.json"
+```
+
+确认记录匹配本次部署、已有旧应用，且不处于 OTA 维护后，再执行**对应的一条**：
+
+```bash
+# 本次部署未包含系统热点
+sudo -v
+python3 deploy/wise_deploy.py rollback "$backup_id" --confirm-idle
+```
+
+```bash
+# 本次部署包含系统热点，已确认允许网络重启且有恢复入口
+sudo -v
+python3 deploy/wise_deploy.py rollback "$backup_id" --confirm-idle --allow-network-restart
+```
+
+脚本成套恢复旧应用、用户服务和匹配的系统热点备份；替换下来的内容保留为 `displaced-*`。保留部署后产生的 `control_data`，不会静默恢复旧参数；配置跨版本兼容性需人工复核。
+
+按记录中的 `old_port` 验证，例如旧版为 8080：
+
+```bash
+python3 deploy/wise_deploy.py verify --port 8080
+```
+
+旧版为 80 则用默认 `verify`；旧服务原本停止则保持停止，首次安装回退没有旧服务可验证。回退不撤销管理员另行安装的依赖、端口授权、linger 或网络配置，不自动删除历史备份。
+
+### OTA 失败／断电后一直显示维护
+
+这是另一种事务，不能当作 SSH 部署备份直接回退，也不要删除状态文件强行解锁。先查 `wise-dlp-ota.service` 日志和 `~/.local/state/wise-dlp/ota/status.json`，按 [OTA 人工恢复流程](../docs/ota.md#失败断电与-ssh-恢复) 核对应用与配置再恢复。
+
+## 10. 常见问题
+
+| 现象 | 检查与处理 |
+| --- | --- |
+| `sudo -n`／权限检查失败 | 原服务用户在同一终端运行 `sudo -v`；无既有权限请管理员处理，不新增免密规则 |
+| `Failed to connect to bus` | 用原用户正常 SSH 登录，检查用户 systemd 与 linger；不要用 root／`sudo systemctl --user` 代替 |
+| 80 端口 Permission denied／被占用 | 检查 authbind、授权文件及监听者归属；不要直接杀其他服务或启用 root 网页 |
+| 找不到 PIL／GPIO／smbus／spidev | 检查系统 Python 的 apt 依赖；模拟环境或虚拟环境有包不代表实机服务有包 |
+| I²C／SPI 不可访问 | 核对接口、设备节点、用户组；权限更新后重新登录，启动参数更新后安排重启 |
+| 网络开关不可用／状态待应用 | 检查新版系统热点服务、v2 心跳（超过 90 秒视为失效）、网页空闲状态与修订应用结果 |
+| 网络权限 `auth`／`no` | 核对服务用户权限和 DBus 依赖；网页不弹出系统授权，也不会提权 |
+| 更新后请求令牌错误 | 先记录未保存草稿，再刷新页面；同版本重启也会更换令牌 |
+| OTA 无新版本／需要 SSH | 检查正式 Release、数字版本和两个附件；版本相同不更新，系统基线改变必须 SSH |
+| SSH 中断 | 从有线／本地入口恢复，先查看原 tmux 会话和备份记录，不重复安装或盲目切网 |
+| 热点连上但网页打不开 | 先查网页服务和本机 HTTP，再查热点；电脑 `127.0.0.1` 不是树莓派地址 |
+
+## 部署交接清单
+
+- 目标主机、原服务用户、安装版本及包 SHA-256。
+- 备份 ID、暂存包位置、回退命令及旧端口。
+- 网页 HTTP 验证、实际局域网／热点访问结果。
+- 原标定／参数是否保留，Wi-Fi 与 OTA 是否显式启用。
+- 未完成的实机验收项目；不得仅凭 HTTP 200 宣称投影硬件可用。

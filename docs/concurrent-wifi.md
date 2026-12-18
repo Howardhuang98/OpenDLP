@@ -14,28 +14,20 @@
 
 ```bash
 sudo apt install network-manager iw dnsmasq-base
-sudo bash /home/hao/dlp-test/network/install-hotspot.sh
+sudo bash "$HOME/dlp-test/network/install-hotspot.sh"
 ```
 
 安装程序创建 `dlp-concurrent-ap` 连接配置，安装 `/usr/local/lib/dlp-hotspot.py` 和 `/etc/systemd/system/dlp-hotspot.service`，然后启用系统服务。已存在同名热点配置时，安装脚本会停止，避免覆盖。
 
 已有 SD 卡已安装热点，无需重复执行首次安装。网页程序更新也不意味着系统中安装的热点脚本已更新。
 
-当前网页使用 HTTP 80，热点空闲检查也使用 80。从旧版 8080 升级必须同步更新下方系统热点脚本，并按部署说明配置 authbind 和网页用户服务；新旧端口混用会导致状态查询失败，网络调整暂停。
+当前网页使用 HTTP 80，热点空闲检查也使用 80。从旧版 8080 升级必须通过 [统一部署流程](../deploy/README.md) 同步更新系统热点脚本、authbind 授权和网页用户服务；新旧端口混用会导致状态查询失败，网络调整暂停。
 
 ## 更新热点脚本
 
-确认无任务，在原 Wi-Fi 或本地终端中操作：
+已有热点使用 [部署教程](../deploy/README.md) 的完整包和 `wise_deploy.py check/install/verify` 更新。安装时明确批准 `--allow-network-restart` 后，工具会备份并同步替换系统热点脚本及服务，保持原热点运行状态，同时建立匹配的 OTA 基线。已经走完该流程就不再单独复制或重启热点。
 
-```bash
-sudo systemctl stop dlp-hotspot.service
-sudo install -m 755 /home/hao/dlp-test/network/dlp-hotspot.py /usr/local/lib/dlp-hotspot.py
-sudo install -m 644 /home/hao/dlp-test/network/dlp-hotspot.service /etc/systemd/system/dlp-hotspot.service
-sudo systemctl daemon-reload
-sudo systemctl start dlp-hotspot.service
-```
-
-停止热点会断开通过热点建立的 SSH。更新脚本不会重新创建连接配置。
+不要重复运行首次安装脚本，不要只复制运行目录里的 `network/` 后就认为系统服务已更新。停止热点会断开热点 SSH；上游 Wi-Fi 也不保证不中断。准备有线或本地恢复入口，在持续会话中完成更新。失败按部署记录成套回退，不单独混用不同版本的网页、服务和热点脚本。
 
 ## 运行关系与限制
 
@@ -69,7 +61,7 @@ nmcli device status
 在没有任务、确认光源关闭后，从原 Wi-Fi 或本地终端执行：
 
 ```bash
-sudo bash /home/hao/dlp-test/network/uninstall-hotspot.sh
+sudo bash "$HOME/dlp-test/network/uninstall-hotspot.sh"
 ```
 
 撤销会移除本脚本安装的服务、热点脚本和连接配置，保留原有 `wlan0` 配置。若曾在网页关闭 Wi-Fi，请先重新开启并确认已连接；卸载不会替你恢复客户端设备自动连接或默认网络优先级。运行偏好文件也不会被删除。

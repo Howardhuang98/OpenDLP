@@ -17,7 +17,7 @@
 - 用 `hostname`、`id`、`cat /proc/device-tree/model` 核对树莓派。只按需查看信息，不上传日志或凭据到外部。
 - 只支持原布局 `~/dlp-test` 与 `~/.config/systemd/user/dlp-control.service`。自定义目录、符号链接、服务启动覆盖、容器或其他硬件须人工复核，不提供强制绕过参数。
 - 热点停止会断开热点 SSH，并可能重新应用已有网络偏好。即使从上游 Wi-Fi 登录也不能保证不中断。需要有线或本地恢复方式，并在持续会话内安装。
-- 以原普通用户执行；只让固定系统热点操作使用 `sudo -n`。禁止 `sudo python3 wise_deploy.py`。
+- 以原普通用户执行；端口归属只读检查及固定系统热点操作使用已有授权下的 `sudo -n`。即使没有热点，预检查也需要该授权。禁止 `sudo python3 wise_deploy.py`。
 
 ## 2. 本机打包（不会连接树莓派）
 
@@ -33,7 +33,7 @@ python deploy/package.py --output .temp/wise-dlp-release.zip
 
 ## 3. 上传并核对
 
-以下是模板，先替换目标和此次新建目录。不要向现有运行目录直接 SCP。
+以下是模板，先替换目标和此次新建目录，不要原样粘贴尖括号占位符。可直接按提示填写的 PowerShell 上传命令见 [部署教程第 4 节](README.md#4-上传与校验)。不要向现有运行目录直接 SCP。
 
 ```powershell
 ssh hao@<树莓派IP> 'mktemp -d /home/hao/wise-stage.XXXXXXXX'

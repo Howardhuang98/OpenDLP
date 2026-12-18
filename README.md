@@ -1,140 +1,148 @@
 # WISE DLP · v0.2
 
-用于实验室的 Elegoo Mars 4 DLP 曝光控制程序。树莓派通过 GPIO、I²C 和 SPI 驱动投影模块，电脑或手机通过网页上传图案、设置参数和执行单次曝光。
+用于实验室的 Elegoo Mars 4 DLP 网页控制程序。树莓派通过 GPIO、I²C 和 SPI 驱动投影模块，电脑或手机通过浏览器编辑图案、标定尺寸和执行单次曝光。
 
-当前版本：**v0.2** · 2026-12-19。版本号记录于 [VERSION](VERSION)，变更记录见 [CHANGELOG.md](CHANGELOG.md)。
+当前版本：**v0.2**。版本见 [VERSION](VERSION)，更新内容见 [CHANGELOG.md](CHANGELOG.md)。支持本机模拟；尚未完成树莓派与 DLP 实机验收。
 
-## 当前工作区能做什么
+## 从这里开始
 
-v0.2 包含本机模拟、图案编辑器、手动尺寸标定、Wi-Fi 设置、SSH 部署工具和 GitHub OTA。旧 v0.1 标签保留。编辑器用法见 [图案编辑说明](docs/pattern-editor.md)。
-
-| 功能 | 当前实现 |
+| 你现在要做什么 | 入口 |
 | --- | --- |
-| 图案 | 棋盘格、十字、网格、条纹、点阵、全白／全黑；支持导入 PNG、JPEG、BMP、TIFF、WebP、GIF，画布拖动移动／旋转／缩放 |
-| 图像处理 | 2560 × 1440 灰度画布；缩放、旋转、翻转、反相、阈值与像素位置调整 |
-| 编辑保护 | 允许越界，画布外内容不投影；修改后重新预览确认，校验预览／曝光像素一致 |
-| 输出 | 像素坐标与显示参考网格；导出不含辅助线的最终 PNG |
-| 尺寸标定 | 手动向导：准备 → 固定图案测量 → 独立复核 → 保存；毫米坐标与尺寸估计，不改变投影像素，无需相机 |
-| 系统设置 | 默认曝光／PWM、预览选项、刷新间隔；热点／Wi-Fi 独立开关、默认网络、搜索 Wi-Fi 并填写密码连接（实机需一次性启用及新版热点服务） |
-| 单次曝光 | 0.1–120 秒，按 60 帧/秒换算为整数帧 |
-| LED 参数 | PWM 0–1023，默认 100；数值比例不等于实测光强 |
-| 自检 | 检查启动、I²C 响应、SPI 接口打开、控制器复用及待机；不发送曝光命令 |
-| 任务控制 | 曝光和自检互斥，支持停止请求及任务日志 |
-| 网络 | 局域网访问；可选 `DLP-Control` 并发 Wi-Fi 热点 |
-| 服务 | 网页服务与热点服务由 systemd 管理 |
-| OTA | 设置页检查 GitHub 正式 Release，确认后更新应用；保留配置、失败尝试恢复。首次需 SSH 部署并启用，见 [OTA 说明](docs/ota.md) |
+| 只有电脑，先试界面 | 下方“本机预览”，或 [模拟模式说明](docs/local-preview.md) |
+| 首次部署／从 v0.1 升级 | [完整部署教程](deploy/README.md) |
+| 让 AI 通过 SSH 部署 | [AI 部署交接与可复制提示词](deploy/AI_DEPLOY.md) |
+| 使用投影、编辑图案 | [网页使用说明](docs/web-control.md) · [图案编辑器](docs/pattern-editor.md) |
+| 手动标定、配置 Wi-Fi | [标定与设置](docs/calibration-settings.md) · [热点维护](docs/concurrent-wifi.md) |
+| 从 GitHub 更新软件 | [OTA 启用、发布与恢复](docs/ota.md) |
 
-v0.2 仅控制投影曝光，不包含 Z 轴运动、切片、多层打印、曝光剂量标定或完整实验历史管理。
+## 本机预览
 
-## 程序如何协作
-
-```mermaid
-flowchart TD
-    UI["浏览器：control.html"] -->|"HTTP :80"| WEB["web_control.py<br/>参数校验、单任务调度、状态接口"]
-    WEB -->|"预览"| PREVIEW["Pillow 灰度画布<br/>返回 PNG，不操作硬件"]
-    WEB -->|"曝光子进程"| EXP["exposure_worker.py"]
-    WEB -->|"自检子进程"| DIAG["check_startup.py"]
-    WEB --> DATA["control_data/<br/>任务、图像、日志、自检结果"]
-    EXP --> DRIVER["UV_projector/controller.py<br/>DLPC1438 驱动"]
-    DIAG --> DRIVER
-    DRIVER -->|"I²C 命令 / SPI 图像 / GPIO 状态"| DLP["DLPC1438 + FPGA + DLP 投影模块"]
-    AP["network/dlp-hotspot.py"] -.->|"查询是否空闲"| WEB
-    AP --> NM["NetworkManager<br/>维护 ap0 热点"]
-```
-
-网页服务负责接收请求；曝光和自检分别在独立进程中执行。两类任务共用一个任务槽位，不允许同时运行。热点程序只管理网络，它会先查询网页服务状态，再决定是否建立或调整热点。
-
-启动顺序、曝光步骤、停止处理、接口和硬件信号详见 [程序流程说明](docs/architecture.md)。
-
-## 目录
-
-```text
-.
-├── README.md                  项目入口
-├── VERSION                    当前版本 v0.2
-├── CHANGELOG.md               版本变更
-├── LICENSE                    保留原项目许可证和版权声明
-├── deploy/
-│   ├── README.md              依赖、安装、更新和回退
-│   └── dlp-control.service    网页服务模板
-├── docs/
-│   ├── architecture.md        模块关系与执行流程
-│   ├── web-control.md         网页使用说明
-│   ├── concurrent-wifi.md     热点安装、使用和排查
-│   └── sd-card-import.md      初始 SD 卡版本核对记录
-└── src/
-    ├── web_control.py         HTTP 服务入口
-    ├── simulate_control.py    本机模拟入口（不连接硬件）
-    ├── image_preview.py       两种服务共用的图像处理
-    ├── control.html           中文网页
-    ├── exposure_worker.py     单次曝光工作进程
-    ├── check_startup.py       不曝光自检
-    ├── UV_projector/          DLPC1438 驱动与图像转换
-    ├── network/               热点脚本、服务、安装和撤销
-    └── test_*.py              硬件逻辑模拟测试及跨平台模拟服务测试
-```
-
-`control_data/` 在程序运行时自动生成，不上传到 Git。PCB、外壳模型、旧照片及独立演示脚本已移出 v0.1 软件目录，可从整理前的提交 `d329979` 恢复。
-
-## 使用入口
-
-首次部署按 [安装与更新说明](deploy/README.md) 安装依赖、开启接口并启动服务。从 v0.1 升级需先通过 SSH 完成端口、热点服务及 OTA 基线迁移；不能只替换网页或直接使用 OTA。
-
-使用 AI + SSH 部署时，从 [AI 部署交接](deploy/AI_DEPLOY.md) 开始：包含任务提示、校验打包、预检查、备份安装、验收与回退；不会自动曝光。
-
-1. 连接树莓派所在局域网，或连接 `DLP-Control` 热点。
-2. 在浏览器输入 `http://<树莓派IP>/`；使用热点时输入 `http://192.168.50.1/`。
-3. 先运行“不曝光自检”，检查返回结果。
-4. 选择测试图案或上传图片，编辑后确认“预览已更新”，再设置时间和 PWM。
-5. 核对图案与参数、关闭 UV 遮光罩并确认后开始曝光；停止按钮用于发送停止请求。
-
-详细操作和错误排查见 [网页使用说明](docs/web-control.md)。
-
-顶部“投影”页用于图案编辑、预览与曝光；“设置”页集中管理尺寸标定、默认参数与 Wi-Fi。切页保留当前图案和草稿，顶部始终保留停止入口。设置用法、数据保存位置与网络限制见 [尺寸标定与系统设置](docs/calibration-settings.md)。模拟与实机标定独立保存，没有预填的实测标定。
-
-## 开发与验证
-
-### 没有树莓派时在本机预览
-
-在项目根目录运行（需 Python 和 Pillow）：
+在项目根目录的终端执行，已有 Pillow 时跳过安装：
 
 ```powershell
+python -m pip install Pillow
 python src/simulate_control.py
 ```
 
-浏览器打开 `http://127.0.0.1:8081/`。页面显示“模拟模式 · 未连接硬件”提示，支持真实图片预览、模拟自检、曝光倒计时、停止和日志；不会导入硬件驱动或写入真实任务文件。仅监听本机，关闭终端中的服务可按 `Ctrl+C`。详细说明见 [本机模拟预览](docs/local-preview.md)。
+打开 `http://127.0.0.1:8081/`；端口占用时使用 `python src/simulate_control.py --port 8082` 并访问对应端口。停止服务按 `Ctrl+C`，不要直接双击 HTML。
 
-### 自动测试
+模拟模式不连接硬件，不扫描或修改电脑 Wi-Fi，也不执行真实 OTA。标定与默认参数保存在独立的 `src/simulation_data/`，不会自动迁移为实机标定。模拟测试通过不代表硬件可用。
 
-模拟服务测试可直接在 Windows、Linux 或 macOS 执行：
+## 部署到树莓派
+
+推荐顺序：**电脑打包 → 上传并核对 SHA-256 → 树莓派预检查 → 备份安装 → 验收**。
+
+1. 准备现有树莓派系统、原服务用户、SSH 访问及有线／本地恢复入口；确认现场关光、设备空闲。
+2. 按 [部署教程](deploy/README.md) 准备依赖、I²C/SPI、用户服务及 HTTP 80 端口授权。
+3. 使用完整校验包中的 `deploy/wise_deploy.py` 执行 `check → install → verify`。不要只替换 HTML、直接覆盖运行目录或以 root 启动网页。
+4. 根据需要单独配置热点、网页 Wi-Fi 和 OTA；开关默认偏好不等于相关系统权限已经启用。
+
+从 **v0.1 升级也走 SSH 流程**：安装工具同步迁移用户服务、已安装的系统热点组件，并创建 OTA 基线。首次安装不会自动创建热点。后续兼容版本才可通过网页 OTA 更新；系统组件或依赖改变时仍需 SSH。
+
+实机安装目录为原服务用户的 `~/dlp-test`，以普通用户的 `dlp-control.service` 运行。部署不会自动曝光、自检或重启树莓派。
+
+| 访问方式 | 浏览器地址 |
+| --- | --- |
+| 与树莓派处于同一局域网 | `http://<树莓派局域网IP>/` |
+| 连接已配置的 `DLP-Control` 热点 | `http://192.168.50.1/` |
+| 电脑本机模拟 | `http://127.0.0.1:8081/` |
+
+实机默认 **80 端口**，不需要加 `:80`。电脑上的 `127.0.0.1` 只代表电脑自己，不是树莓派。热点默认无密码；HTTP 不加密且网页没有账户认证，只用于可信受控网络，不暴露到公网。
+
+## 主要功能
+
+| 功能 | v0.2 |
+| --- | --- |
+| 图案编辑 | 2560 × 1440 灰度画布；内置测试图案，导入 PNG、JPEG、BMP、TIFF、WebP、GIF |
+| 变换 | 拖动、旋转、缩放、翻转、反相、阈值、像素定位；允许越界，画布外内容不投影 |
+| 预览与输出 | 像素坐标、参考网格、最终 PNG 导出；编辑后重新确认预览，校验曝光图像与预览一致 |
+| 尺寸标定 | 手动向导：准备 → 测量 → 独立复核 → 保存；X/Y 毫米换算，不需要相机 |
+| 曝光 | 单次 0.1–120 秒，按 60 帧/秒换算整数帧；PWM 0–1023，默认 100 |
+| 自检与任务 | 不曝光自检、单任务互斥、停止请求和日志 |
+| 设置 | 默认参数、热点／Wi-Fi 双开关、搜索与添加网络、选择默认 Wi-Fi |
+| 更新 | GitHub 正式 Release 检查，确认后安装应用更新，保留运行配置并提供恢复机制 |
+
+“投影”页处理图案与曝光，“设置”页处理标定、网络和更新。切页保留草稿，刷新／关闭会丢失未保存内容。实际曝光前需现场核对图案、参数和 UV 防护；PWM 数值不等于实测光强。
+
+## 程序关系
+
+```mermaid
+flowchart TD
+    UI["浏览器 control.html"] --> WEB["web_control.py · HTTP 80<br/>校验、状态、互斥调度"]
+    WEB --> PREVIEW["image_preview.py<br/>预览与最终图像"]
+    WEB --> DATA["control_data/<br/>标定、偏好、任务与日志"]
+    WEB --> EXP["exposure_worker.py<br/>曝光子进程"]
+    WEB --> DIAG["check_startup.py<br/>自检子进程"]
+    EXP --> DRIVER["UV_projector/<br/>GPIO / I²C / SPI"]
+    DIAG --> DRIVER
+    DRIVER --> DLP["DLP 投影模块"]
+    WEB --> OTA["ota_update.py<br/>独立用户服务执行更新"]
+    OTA --> RELEASE["固定 GitHub 仓库正式 Release"]
+    AP["系统 dlp-hotspot.service"] -->|"空闲状态与网络偏好"| WEB
+    AP --> NM["NetworkManager<br/>wlan0 客户端 + ap0 热点"]
+```
+
+曝光和自检共用任务槽位；OTA 维护期间禁止开始硬件任务和变更设置。热点管理与网页服务独立，但依赖网页状态决定何时调整网络。详细启动、停止与接口流程见 [程序流程说明](docs/architecture.md)。
+
+```text
+.
+├── VERSION / CHANGELOG.md / LICENSE
+├── deploy/
+│   ├── README.md             完整部署教程
+│   ├── AI_DEPLOY.md          AI + SSH 操作边界与交接
+│   ├── package.py           校验部署包
+│   ├── wise_deploy.py       检查、安装、验证、回退
+│   ├── prepare_release.py   OTA 发布附件生成
+│   └── dlp-control.service  普通用户网页服务模板
+├── docs/                    使用、标定、网络、OTA 与架构
+└── src/
+    ├── web_control.py / simulate_control.py
+    ├── control.html / image_preview.py
+    ├── app_settings.py / calibration_workflow.py
+    ├── network_settings.py / network_preferences.py / wifi_provision.py
+    ├── ota_update.py / simulated_ota.py
+    ├── exposure_worker.py / check_startup.py
+    ├── UV_projector/        底层驱动
+    ├── network/             系统热点组件
+    └── test_*               Python 与前端测试
+```
+
+源码运行数据在 `src/control_data/`；正式部署后在 `~/dlp-test/control_data/`，不提交 Git。备份也留在设备本地，具体位置见部署教程。PCB、外壳和历史演示素材可从整理前的提交 `d329979` 找回；原 SD 卡核对记录见 [归档说明](docs/sd-card-import.md)。
+
+## 开发与测试
+
+本机应用测试需 Python、NumPy 和 Pillow；前端测试另需 Node.js。在项目根目录执行：
 
 ```powershell
 python -m unittest discover -s src -p test_simulate_control.py -v
 python -m unittest discover -s src -p test_image_preview.py -v
+python -m unittest discover -s src -p test_ota_update.py -v
+python -m unittest discover -s src -p test_web_diagnostic.py -v
+python -m unittest discover -s deploy -p test_deploy.py -v
+node --test src/test_control_*.js
 ```
 
-完整运行环境为树莓派 Linux；无硬件自动测试可在安装 NumPy、Pillow 的 Linux 上执行：
+Linux 专用驱动测试使用模拟硬件，不实际曝光；在安装依赖的 Linux 环境执行：
 
 ```bash
 cd src
-python3 -m unittest -v test_controller_startup.py test_exposure_worker.py test_web_diagnostic.py
+python3 -m unittest -v test_controller_startup.py test_exposure_worker.py
 ```
 
-测试模拟硬件和工作进程，不发出实际曝光。Windows 可编辑代码并做语法检查，但原生环境缺少 `fcntl`、`signal.alarm` 等接口，不能直接完成整套测试。
+v0.2 发布验证通过 **192 项**：128 项跨平台应用／网络／OTA、47 项前端、17 项部署测试。上面列的是常用测试入口，不是全部 192 项的命令清单。Windows 缺少 `fcntl`、`signal.alarm` 等 Linux 接口，不能直接运行全部驱动测试。
 
-2026-12-18 的归档检查确认原始 16 个程序相关文件与 SD 卡一致，关键依赖通过文件校验；Windows 测试结果为 10 项通过、8 项受平台接口限制而报错。v0.1 的整理保留运行逻辑，移除两个旧演示脚本并更新界面版本标识；仍需回实验室验证启动、热点、图像传输和实际曝光。
+## 边界与安全
 
-v0.2 的跨平台应用／网络／OTA、前端和部署测试可在电脑验证；实际树莓派更新、热点连续性和光输出尚待实验室验收。发布软件不代表完成实机验收。
+- 本版只控制投影曝光，不包含 Z 轴、切片、多层打印、相机自动标定或曝光剂量标定。
+- 自检不验证 SPI 图像传输和实际光输出；HTTP 健康检查更不代表硬件安全。
+- 任务耗时包括初始化与传图，不等于发光时长。浏览器关闭、刷新或断网不会主动停止曝光。
+- 手动尺寸标定只建立 X/Y 比例，不修正畸变；更换光路或曝光平面后需重新标定。
+- 请求令牌不是账户认证；能访问控制台的人可能操作设备、网络和已启用的更新功能。
+- 热点依赖无线硬件并发能力，网络切换可能断线；保持有线或本地恢复入口。
+- 运行日志并非完整实验历史，固定文件可能被后续任务覆盖。
 
-## 当前限制
-
-- 网页显示的任务耗时包含初始化和传图，不等于实际发光时长。
-- 自检不验证 SPI 图像传输或光输出；“最近自检通过”不是实时硬件就绪状态。
-- 热点启动依赖网页状态接口返回空闲；网页服务异常时热点可能无法建立。
-- 热点默认无密码，网页没有账户登录功能；请求令牌不等于用户身份认证。
-- 刷新页面、关闭浏览器或断开 Wi-Fi 不会主动停止曝光。
-- `control_data/` 使用固定文件名，后续任务会覆盖前次任务及同类日志。
+树莓派启动、热点并发、实际投影、关光、OTA 回退与断电恢复仍需实验室单独验收。
 
 ## 来源
 
-底层驱动源自 openMLA 的 `elegoo-mars-4-dlp-controller`，在其基础上维护实验室网页控制、自检、曝光工作进程和热点功能。原始来源保留为 Git 远程 `origin`，本项目仓库使用远程 `github`。原作者版权及许可条款保留于 [LICENSE](LICENSE)。
+底层驱动源自 openMLA 的 `elegoo-mars-4-dlp-controller`。本项目在其基础上维护实验室控制界面、曝光、自检、网络和更新功能。原作者版权和许可条款保留于 [LICENSE](LICENSE)。Git 远程 `origin` 为上游，`github` 为本项目发布仓库；发布时不要推送到上游。
