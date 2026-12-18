@@ -35,6 +35,11 @@ class PackageTests(unittest.TestCase):
                 # Rebranding must remain installable by existing v0.2 updaters.
                 self.assertEqual(json.loads(z.read('manifest.json'))['software'], 'WISE DLP')
                 self.assertIn(b'<h1>OpenDLP</h1>', z.read('src/control.html'))
+                self.assertFalse(any(Path(n).name.startswith('test_') for n in z.namelist()))
+                for required in ('deploy/wise_deploy.py', 'deploy/package.py',
+                                 'deploy/prepare_release.py', 'src/check_startup.py',
+                                 'src/network/uninstall-hotspot.sh', 'LICENSE'):
+                    self.assertIn(required, z.namelist())
                 self.assertFalse(any('control_data' in n or 'simulation_data' in n or '__pycache__' in n for n in z.namelist()))
                 self.assertFalse(any(b'\r\n' in z.read(n) for n in z.namelist()))
                 z.extractall(source)

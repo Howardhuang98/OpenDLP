@@ -97,6 +97,7 @@ flowchart TD
 │   ├── prepare_release.py   OTA 发布附件生成
 │   └── dlp-control.service  普通用户网页服务模板
 ├── docs/                    使用、标定、网络、OTA 与架构
+│   └── archive/             历史来源核对记录
 └── src/
     ├── web_control.py / simulate_control.py
     ├── control.html / image_preview.py
@@ -109,7 +110,9 @@ flowchart TD
     └── test_*               Python 与前端测试
 ```
 
-源码运行数据在 `src/control_data/`；正式部署后在 `~/dlp-test/control_data/`，不提交 Git。备份也留在设备本地，具体位置见部署教程。PCB、外壳和历史演示素材可从整理前的提交 `d329979` 找回；原 SD 卡核对记录见 [归档说明](docs/sd-card-import.md)。
+源码运行数据在 `src/control_data/`；正式部署后在 `~/dlp-test/control_data/`，不提交 Git。备份也留在设备本地，具体位置见部署教程。PCB、外壳和历史演示素材可从整理前的提交 `d329979` 找回；原 SD 卡核对记录见 [归档说明](docs/archive/sd-card-import.md)。
+
+测试源码保留在仓库，但不进入 SSH／OTA 安装包。`.temp/` 用于本地构建和调试产物，不提交 Git；旧截图与试验包可清理，正式发布附件须与标签对应保存。`structure/` 和 `.local-archive/` 中的本地设计及原始归档也不提交 Git，不应作为缓存删除。不要清理 `control_data/` 或 `simulation_data/` 来腾出空间，它们可能包含标定及用户设置。
 
 ## 开发与测试
 

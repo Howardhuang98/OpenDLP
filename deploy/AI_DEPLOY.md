@@ -29,7 +29,7 @@
 python deploy/package.py --output .temp/wise-dlp-release.zip
 ```
 
-只收集源码、部署文件、文档、版本和许可证，统一换行为 LF，生成逐文件 `manifest.json`。不包含 `control_data`、`simulation_data`、密钥、隐藏配置、缓存或模拟数据。输出整个 ZIP 的 SHA-256，用于传输核对。已有同名 ZIP 会拒绝覆盖；每次修改后请用新文件名重新打包。
+只收集运行源码、部署文件、文档、版本和许可证，统一换行为 LF，生成逐文件 `manifest.json`。不包含 `test_*` 测试文件、`control_data`、`simulation_data`、密钥、隐藏配置、缓存或模拟数据。输出整个 ZIP 的 SHA-256，用于传输核对。已有同名 ZIP 会拒绝覆盖；每次修改后请用新文件名重新打包。
 
 清单用于发现损坏／缺失，不是数字签名。只部署可信机器上自己打出的包；第三方包自带的哈希不是可信来源证明。
 

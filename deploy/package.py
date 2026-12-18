@@ -19,6 +19,9 @@ def payload(root):
         relative = path.relative_to(root)
         if any(part in EXCLUDED or part.startswith('.') for part in relative.parts):
             continue
+        # Keep regression tests in Git, not on the deployed Raspberry Pi.
+        if relative.parts[0] in {'src', 'deploy'} and path.name.startswith('test_'):
+            continue
         included = (len(relative.parts) == 1 and path.name in TOP) or (
             relative.parts[0] in TYPES and path.suffix in TYPES[relative.parts[0]])
         if not included or not path.is_file():
