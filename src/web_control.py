@@ -19,6 +19,8 @@ from app_settings import Settings
 from network_settings import SavedWifi
 from network_preferences import NetworkPreferences
 from ota_update import Updater, installed_version
+from exposure_history import ExposureHistory, history_response, StorageError
+from machine_status import MachineStatus
 
 ROOT = Path(__file__).resolve().parent
 DATA = ROOT / 'control_data'
@@ -37,6 +39,22 @@ settings = Settings(DATA/'settings.json')
 network = SavedWifi(enabled=os.environ.get('DLP_ALLOW_WIFI_SWITCH') == '1',
                     preferences=NetworkPreferences(DATA/'network.json'))
 ota = Updater(ROOT, enabled=os.environ.get('DLP_ALLOW_OTA') == '1')
+history = None
+metrics = MachineStatus(DATA)
+
+
+def get_history():
+    global history
+    if history is None:
+        history = ExposureHistory(DATA/'history.sqlite3')
+    return history
+
+
+def watch_exposure(worker):
+    worker.wait()
+    with lock:
+        if process is worker:
+            status()  # Persist completion even after the browser is closed.
 
 
 def status():
@@ -66,11 +84,19 @@ def status():
     if logfile and not active:
         logfile.close()
         logfile = None
+    history_error = ''
+    if history is not None and history.active_id and not active:
+        try:
+            history.finish('stopped' if stopped else 'completed' if code == 0 else 'failed',
+                           '' if stopped or code == 0 else f'曝光进程退出：{code}')
+        except (OSError, StorageError) as exc:
+            history_error = f'历史结果保存失败：{exc}'
     ota_state = ota.status()
     return dict(active=active, phase=phase, elapsed=round(time.monotonic()-started,1) if active else 0,
                 seconds=duration, log=log, service_online=True, task_kind=task_kind,
                 hardware=diagnostic, network_preferences=network.preferences.public(),
-                version=installed_version(ROOT), maintenance=ota_state['busy'], ota=ota_state)
+                version=installed_version(ROOT), maintenance=ota_state['busy'], ota=ota_state,
+                history_error=history_error)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -111,21 +137,37 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path == '/api/settings':
             with lock:
                 self.send(200, settings.public())
+        elif self.path == '/api/machine' or self.path.split('?', 1)[0] == '/api/history' or self.path.startswith('/api/history/'):
+            if self.headers.get('X-Control-Token') != TOKEN:
+                self.send(403, {'error': '请刷新页面后重试'})
+                return
+            try:
+                if self.path == '/api/machine':
+                    self.send(200, dict(metrics.read(), host='树莓派'))
+                else:
+                    with lock:
+                        status()
+                        data, mime = history_response(get_history(), self.path)
+                        self.send(200, data, mime)
+            except FileNotFoundError as exc:
+                self.send(404, {'error': str(exc)})
+            except (ValueError, OSError, StorageError) as exc:
+                self.send(400, {'error': str(exc)})
         elif self.path == '/api/ota':
             if self.headers.get('X-Control-Token') != TOKEN:
                 self.send(403, {'error': '请刷新页面后重试'})
                 return
             with lock:
                 self.send(200, ota.status())
-        elif self.path == '/api/network':
+        elif self.path in ('/api/network', '/api/network/addresses'):
             if self.headers.get('X-Control-Token') != TOKEN:
                 self.send(403, {'error': '请刷新页面后重试'})
                 return
             with lock:
-                if process and process.poll() is None:
+                if (process and process.poll() is None) or ota.status()['busy']:
                     self.send(409, {'error': '任务运行中，暂不查询网络'})
                 else:
-                    self.send(200, self.network_status())
+                    self.send(200, network.access_addresses() if self.path.endswith('/addresses') else self.network_status())
         else:
             self.send(404,{'error':'Not found'})
 
@@ -147,6 +189,12 @@ class Handler(BaseHTTPRequestHandler):
             with lock:
                 if self.path not in ('/api/stop', '/api/preview') and ota.status()['busy']:
                     raise RuntimeError('OTA 更新维护中，暂时禁止曝光和修改设置；若长期无进展，请通过 SSH 检查')
+                if self.path == '/api/history/delete':
+                    if payload.get('confirm') is not True:
+                        raise ValueError('请确认删除')
+                    status()
+                    self.send(200, get_history().delete(payload.get('id')))
+                    return
                 if self.path in ('/api/ota/check', '/api/ota/install'):
                     if process and process.poll() is None:
                         raise RuntimeError('请先结束曝光或自检，再检查或安装更新')
@@ -188,6 +236,9 @@ class Handler(BaseHTTPRequestHandler):
                 if process and process.poll() is None:
                     self.send(409,{'error':'已有任务正在运行'})
                     return
+                previous = status()  # Finalize before replacing the worker/result code.
+                if previous['history_error']:
+                    raise RuntimeError(previous['history_error'])
                 if network.configuration_pending():
                     self.send(409, {'error': '网络开关设置尚未应用，请先在设置页确认网络状态'})
                     return
@@ -220,20 +271,29 @@ class Handler(BaseHTTPRequestHandler):
                 (DATA/'job.json').write_text(json.dumps(job))
                 if logfile:
                     logfile.close()
-                logfile = (DATA/'exposure.log').open('w')
-                process = subprocess.Popen([sys.executable,'-u',str(ROOT/'exposure_worker.py'),str(DATA/'job.json')],
-                                           stdout=logfile,stderr=subprocess.STDOUT,cwd=ROOT)
+                get_history().begin(image, job)
+                try:
+                    logfile = (DATA/'exposure.log').open('w')
+                    process = subprocess.Popen([sys.executable,'-u',str(ROOT/'exposure_worker.py'),str(DATA/'job.json')],
+                                               stdout=logfile,stderr=subprocess.STDOUT,cwd=ROOT)
+                except OSError as exc:
+                    get_history().finish('failed', f'启动失败：{exc}')
+                    if logfile:
+                        logfile.close()
+                    logfile = None
+                    raise
                 task_kind = 'exposure'
                 diagnostic = None
                 started = time.monotonic()
                 stopped = False
                 duration = job['frames']/60
+                threading.Thread(target=watch_exposure, args=(process,), daemon=True).start()
                 self.send(200,status())
         except PermissionError as exc:
             self.send(403, {'error': str(exc)})
         except RuntimeError as exc:
             self.send(409, {'error': str(exc)})
-        except (ValueError,TypeError,OverflowError,KeyError,OSError,Image.DecompressionBombError) as exc:
+        except (ValueError,TypeError,OverflowError,KeyError,OSError,StorageError,Image.DecompressionBombError) as exc:
             self.send(400,{'error':str(exc)})
 
 

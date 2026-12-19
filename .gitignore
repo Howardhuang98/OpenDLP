@@ -12,10 +12,21 @@ control_data/
 simulation_data/
 *.log
 
-# Local archives and mechanical designs outside the software release
+# Local archives and temporary artifacts
 /.local-archive/
-/structure/
 /.temp/
+
+# Hardware editor history, local state and regenerated caches
+/hardware/**/.history/
+/hardware/**/*-backups/
+/hardware/pcb/production/backups/
+/hardware/pcb/jlcpcb/
+/hardware/**/fp-info-cache
+/hardware/**/*.kicad_prl
+/hardware/**/~*.lck
+/hardware/**/*.FCStd[0-9]*
+/hardware/**/*.FCBak
+/hardware/pcb/production/generated/
 
 # Local settings and editor / operating-system files
 .env

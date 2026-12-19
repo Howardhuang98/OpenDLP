@@ -1,4 +1,4 @@
-"""Loopback-only UI simulator: no hardware imports, subprocesses or job files."""
+"""Loopback-only UI simulator with isolated history; no hardware or subprocesses."""
 import argparse
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -14,6 +14,8 @@ from PIL import Image
 from image_preview import render_image, verify_preview
 from app_settings import Settings, SimulatedNetwork
 from simulated_ota import SimulatedOTA
+from exposure_history import ExposureHistory, history_response, StorageError
+from machine_status import MachineStatus
 
 ROOT = Path(__file__).resolve().parent
 MAX_BODY = 12000000
@@ -37,6 +39,9 @@ class Simulation:
         self.image_meta = None
         self.phase = '模拟待机'
         self.log = '[模拟] 未连接任何硬件；所有运行结果仅用于界面演示。'
+        self.history = None
+        self.history_result = 'completed'
+        self.calibration = None
 
     def status(self):
         elapsed = max(0, self.clock() - self.started) if self.started is not None else 0
@@ -71,16 +76,24 @@ class Simulation:
                 if phase != self.phase:
                     self.phase = phase
                     self.log += '\n[模拟] ' + phase
+        history_error = ''
+        if not self.active and self.history is not None and self.history.active_id:
+            try:
+                self.history.finish(self.history_result)
+            except (OSError, StorageError) as exc:
+                history_error = f'历史结果保存失败：{exc}'
         return dict(simulation=True, active=self.active, phase=self.phase,
                     elapsed=round(elapsed, 1) if self.active else 0,
                     seconds=self.duration, remaining=remaining,
                     log=self.log, service_online=True, task_kind=self.kind,
-                    hardware=self.hardware, image_meta=self.image_meta)
+                    hardware=self.hardware, image_meta=self.image_meta, history_error=history_error)
 
     def start(self, kind, payload):
         self.status()
         if self.active:
             raise RuntimeError('已有模拟任务正在运行')
+        if self.history is not None and self.history.active_id:
+            raise RuntimeError('上一条曝光记录尚未保存，请重试')
         duration = 0
         meta = None
         if kind == 'exposure':
@@ -90,15 +103,19 @@ class Simulation:
                 raise ValueError('曝光时间必须为 0.1–120 秒')
             if not math.isfinite(pwm_value) or not pwm_value.is_integer() or not 0 <= pwm_value <= 1023:
                 raise ValueError('PWM 必须为 0–1023 的整数')
-            _, meta = render_image(payload)
+            image, meta = render_image(payload)
             verify_preview(payload, meta)
             duration = round(seconds * 60) / 60
+            if self.history is not None:
+                self.history.begin(image, dict(seconds=seconds, frames=round(seconds*60), pwm=int(pwm_value),
+                                               image_meta=meta, calibration=self.calibration), simulation=True)
         self.kind = kind
         self.duration = duration
         self.started = self.clock()
         self.hardware = None
         self.image_meta = meta
         self.active = True
+        self.history_result = 'completed'
         self.phase = '模拟自检中（无硬件）' if kind == 'diagnostic' else '模拟初始化'
         self.log = '[模拟] ' + self.phase + '；不会调用任何硬件。'
         if kind == 'exposure':
@@ -110,6 +127,7 @@ class Simulation:
         self.status()
         if self.active:
             self.active = False
+            self.history_result = 'stopped'
             self.phase = '模拟已停止'
             self.log += '\n[模拟] 已取消模拟任务；没有执行硬件关光操作。'
         return self.status()
@@ -149,15 +167,31 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path == '/api/settings':
             with self.server.simulation.lock:
                 self.send(200, self.server.settings.public())
-        elif self.path == '/api/network':
+        elif self.path == '/api/machine' or self.path.split('?', 1)[0] == '/api/history' or self.path.startswith('/api/history/'):
+            if self.headers.get('X-Control-Token') != self.server.simulation.token:
+                self.send(403, {'error': '请刷新页面后重试'})
+                return
+            try:
+                if self.path == '/api/machine':
+                    self.send(200, dict(self.server.metrics.read(), host='本机'))
+                else:
+                    with self.server.simulation.lock:
+                        self.server.simulation.status()
+                        data, mime = history_response(self.server.history, self.path)
+                        self.send(200, data, mime)
+            except FileNotFoundError as exc:
+                self.send(404, {'error': str(exc)})
+            except (ValueError, OSError, StorageError) as exc:
+                self.send(400, {'error': str(exc)})
+        elif self.path in ('/api/network', '/api/network/addresses'):
             if self.headers.get('X-Control-Token') != self.server.simulation.token:
                 self.send(403, {'error': '请刷新页面后重试'})
                 return
             with self.server.simulation.lock:
-                if self.server.simulation.status()['active']:
+                if self.server.simulation.status()['active'] or self.server.ota.status()['busy']:
                     self.send(409, {'error': '任务运行中，暂不查询网络'})
                 else:
-                    self.send(200, self.server.network.status())
+                    self.send(200, self.server.network.access_addresses() if self.path.endswith('/addresses') else self.server.network.status())
         else:
             self.send(404, {'error': 'Not found'})
 
@@ -179,7 +213,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.headers.get('X-Control-Token') != sim.token:
             self.send(403, {'error': '请刷新页面后重试'})
             return
-        if self.path not in ('/api/preview', '/api/start', '/api/diagnose', '/api/stop', '/api/settings', '/api/network/connect', '/api/network/add', '/api/network/scan', '/api/network/configure', '/api/ota/check', '/api/ota/install'):
+        if self.path not in ('/api/preview', '/api/start', '/api/diagnose', '/api/stop', '/api/settings', '/api/network/connect', '/api/network/add', '/api/network/scan', '/api/network/configure', '/api/ota/check', '/api/ota/install', '/api/history/delete'):
             self.send(404, {'error': 'Not found'})
             return
         try:
@@ -191,7 +225,12 @@ class Handler(BaseHTTPRequestHandler):
             with sim.lock:
                 if self.path not in ('/api/stop', '/api/preview') and self.server.ota.status()['busy']:
                     raise RuntimeError('模拟 OTA 维护中，暂时禁止曝光和修改设置')
-                if self.path in ('/api/ota/check', '/api/ota/install'):
+                if self.path == '/api/history/delete':
+                    if payload.get('confirm') is not True:
+                        raise ValueError('请确认删除')
+                    sim.status()
+                    self.send(200, self.server.history.delete(payload.get('id')))
+                elif self.path in ('/api/ota/check', '/api/ota/install'):
                     if sim.status()['active']:
                         raise RuntimeError('请先结束曝光或自检，再检查或安装更新')
                     self.send(200, self.server.ota.check() if self.path.endswith('/check') else self.server.ota.install(payload))
@@ -218,10 +257,11 @@ class Handler(BaseHTTPRequestHandler):
                     self.send(200, sim.stop())
                 else:
                     kind = 'diagnostic' if self.path == '/api/diagnose' else 'exposure'
+                    sim.calibration = self.server.settings.public()['calibration']
                     self.send(200, sim.start(kind, payload))
         except RuntimeError as exc:
             self.send(409, {'error': str(exc)})
-        except (ValueError, TypeError, OverflowError, OSError, Image.DecompressionBombError) as exc:
+        except (ValueError, TypeError, OverflowError, OSError, StorageError, Image.DecompressionBombError) as exc:
             self.send(400, {'error': str(exc)})
 
     def log_message(self, format, *args):
@@ -230,14 +270,29 @@ class Handler(BaseHTTPRequestHandler):
             super().log_message(format, *args)
 
 
-def make_server(port=8081, simulation=None, settings_path=None):
-    server = ThreadingHTTPServer(('127.0.0.1', port), Handler)
+class SimulationServer(ThreadingHTTPServer):
+    def server_close(self):
+        super().server_close()
+        if hasattr(self, 'history'):
+            with self.simulation.lock:
+                self.history.close()
+
+
+def make_server(port=8081, simulation=None, settings_path=None, history_path=None):
+    server = SimulationServer(('127.0.0.1', port), Handler)
     server.daemon_threads = True
     server.simulation = simulation if simulation is not None else Simulation()
     server.settings = Settings(settings_path, simulated=True)
     # Simulated profiles are ephemeral, so their preferences are also in memory.
     server.network = SimulatedNetwork()
     server.ota = SimulatedOTA()
+    try:
+        server.history = ExposureHistory(history_path)
+    except (OSError, StorageError):
+        server.server_close()
+        raise
+    server.simulation.history = server.history
+    server.metrics = MachineStatus(ROOT)
     return server
 
 
@@ -245,7 +300,8 @@ def main():
     parser = argparse.ArgumentParser(description='OpenDLP 本机界面模拟；永不访问硬件')
     parser.add_argument('--port', type=int, default=8081)
     args = parser.parse_args()
-    with make_server(args.port, settings_path=ROOT/'simulation_data'/'settings.json') as server:
+    with make_server(args.port, settings_path=ROOT/'simulation_data'/'settings.json',
+                     history_path=ROOT/'simulation_data'/'history.sqlite3') as server:
         print(f'OpenDLP SIMULATION ONLY - http://127.0.0.1:{server.server_port}/', flush=True)
         print('No hardware access. Press Ctrl+C to stop.', flush=True)
         try:

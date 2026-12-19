@@ -75,6 +75,66 @@ class NetworkTests(unittest.TestCase):
         network.command = Mock(return_value='')
         return network
 
+    def test_actual_addresses_are_separate_read_only_and_available_without_opt_in(self):
+        network = self.network(False)
+        network.command.side_effect = [
+            'GENERAL.CONNECTION:Lab\\:WiFi\nGENERAL.STATE:100 (connected)\n'
+            'IP4.ADDRESS[1]:10.10.2.8/24\nIP4.ADDRESS[2]:10.10.2.9/24\nIP4.ADDRESS[3]:10.10.2.8/24',
+            'GENERAL.CONNECTION:dlp-concurrent-ap\nGENERAL.STATE:100 (connected)\nIP4.ADDRESS[1]:192.168.77.1/24']
+        state = network.access_addresses()
+        self.assertFalse(state['simulation'])
+        self.assertEqual(state['interfaces']['wifi']['connection'], 'Lab:WiFi')
+        self.assertEqual(state['interfaces']['wifi']['addresses'], ['10.10.2.8', '10.10.2.9'])
+        self.assertEqual(state['interfaces']['hotspot']['addresses'], ['192.168.77.1'])
+        self.assertEqual([c.args[-3:] for c in network.command.call_args_list],
+                         [('device', 'show', 'wlan0'), ('device', 'show', 'ap0')])
+
+    def test_disconnected_unknown_and_missing_interfaces_never_get_default_ip(self):
+        network = self.network()
+        network.command.side_effect = [
+            'GENERAL.STATE:30 (disconnected)\nIP4.ADDRESS[1]:10.10.2.8/24', ValueError('private details')]
+        interfaces = network.access_addresses()['interfaces']
+        self.assertIs(interfaces['wifi']['connected'], False)
+        self.assertEqual(interfaces['wifi']['addresses'], [])
+        self.assertIsNone(interfaces['hotspot']['connected'])
+        self.assertEqual(interfaces['hotspot']['addresses'], [])
+        self.assertNotIn('private details', interfaces['hotspot']['error'])
+        network.command.side_effect = ['IP4.ADDRESS[1]:10.10.2.8/24', 'GENERAL.STATE:100 (connected)']
+        interfaces = network.access_addresses()['interfaces']
+        self.assertIsNone(interfaces['wifi']['connected'])
+        self.assertEqual(interfaces['wifi']['addresses'], [])
+        self.assertIs(interfaces['hotspot']['connected'], True)
+        self.assertEqual(interfaces['hotspot']['addresses'], [])
+
+    def test_invalid_addresses_filtered_and_one_interface_failure_is_isolated(self):
+        network = self.network()
+        network.command.side_effect = [ValueError('timeout'), 'GENERAL.STATE:100 (connected)\n' + '\n'.join(
+            f'IP4.ADDRESS[{n}]:{ip}' for n, ip in enumerate([
+                'javascript:alert(1)', '999.1.1.1/24', '::1/128', '127.0.0.1/8', '0.0.0.0/0',
+                '224.0.0.1/4', '255.255.255.255/32', '192.168.50.1/24']))]
+        interfaces = network.access_addresses()['interfaces']
+        self.assertIsNone(interfaces['wifi']['connected'])
+        self.assertEqual(interfaces['hotspot']['addresses'], ['192.168.50.1'])
+
+    def test_address_commands_have_independent_bounded_timeouts(self):
+        runner = Mock(return_value=Mock(stdout='GENERAL.STATE:100 (connected)'))
+        state = SavedWifi(runner=runner).access_addresses()
+        self.assertEqual(runner.call_count, 2)
+        for call in runner.call_args_list:
+            self.assertGreater(call.kwargs['timeout'], 0)
+            self.assertLessEqual(call.kwargs['timeout'], 2)
+            self.assertNotIn('shell', call.kwargs)
+        self.assertEqual(state['interfaces']['wifi']['addresses'], [])
+
+    def test_profile_query_failure_does_not_hide_read_addresses(self):
+        network = self.network(False)
+        network.command.return_value = 'GENERAL.STATE:100 (connected)\nIP4.ADDRESS[1]:10.0.0.8/24'
+        network.profiles = Mock(side_effect=ValueError('配置列表不可读'))
+        state = network.status()
+        self.assertEqual(state['access']['interfaces']['wifi']['addresses'], ['10.0.0.8'])
+        self.assertFalse(state['can_connect'])
+        self.assertEqual(state['message'], '配置列表不可读')
+
     def test_scan_is_explicit_bounded_fixed_interface_and_filters(self):
         network = self.network()
         network.command.return_value = 'Lab\\:Test:55:WPA2\nLab\\:Test:88:WPA2\nGuest:32:--\nCampus:60:WPA2 802.1X\nModern:78:WPA3\n:90:WPA2\nBad:no:WPA2'

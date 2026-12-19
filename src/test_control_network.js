@@ -14,7 +14,10 @@ function setup(simulation=false){
         return elements.get(id);
     };
     const context=vm.createContext({simulation,el,networkState:null,connected:true,busy:false,settingsPending:false,submitting:false,
-        document:{createElement:()=>({dataset:{}})}});
+        networkAddressEpoch:0,lastNetworkAddressRead:0,networkAddressPending:false,gesture:null,
+        location:{hostname:'192.168.50.1',hash:'#settings'},otaLocked:()=>false,token:'test',
+        AbortController,setTimeout,clearTimeout,
+        document:{hidden:false,createElement:tag=>({tag,dataset:{},setAttribute(){}})}});
     vm.runInContext(script.slice(script.indexOf('function wifiButtons('),script.indexOf('// Toolbar actions')),context);
     vm.runInContext('function buttons(){wifiButtons(false);}',context);
     vm.runInContext(script.slice(script.indexOf('function wifiTransportWarning('),script.indexOf('async function readNetwork(')),context);
@@ -42,6 +45,62 @@ test('HTTP permits the Wi-Fi form but shows a plaintext warning and still needs 
 
 function networkData(){return {preferences:{revision:0,hotspot_enabled:true,wifi_enabled:true,default_uuid:'demo-lab'},controller:{available:true,applied_revision:0,hotspot_active:true,wifi_active:false,error:''},can_configure:true,can_connect:true,can_scan:true,can_add:true,profiles:[{uuid:'demo-lab',name:'Lab'},{uuid:'demo-home',name:'Home'}]};}
 
+function addresses(simulation=false){return {simulation,interfaces:{
+    wifi:{connected:true,connection:'Lab',addresses:['10.0.0.8','10.0.0.9']},
+    hotspot:{connected:true,addresses:['192.168.50.1']}
+}};}
+
+test('two actual interfaces show separate URLs and current entry; demo links are not clickable',()=>{
+    const {context,el}=setup();context.access=addresses();vm.runInContext('showNetworkAddresses(access)',context);
+    assert.equal(el('wifi-addresses').children[1].href,'http://10.0.0.8/');
+    assert.equal(el('wifi-addresses').children[2].href,'http://10.0.0.9/');
+    assert.equal(el('hotspot-addresses').children[1].href,'http://192.168.50.1/');
+    assert.match(el('hotspot-addresses').children[1].textContent,/当前入口/);
+    assert.equal(el('wifi-addresses').children[1].target,'_blank');
+    context.access=addresses(true);vm.runInContext('showNetworkAddresses(access)',context);
+    assert.equal(el('wifi-addresses').children[1].tag,'code');
+    assert.equal(el('wifi-addresses').children[1].href,undefined);
+    assert.match(el('network-address-note').textContent,/演示/);
+});
+
+test('no default IP for disconnected, missing or unassigned interface; invalid URLs never become links',()=>{
+    const {context,el}=setup();context.access=addresses();
+    context.access.interfaces.wifi.connected=false;context.access.interfaces.hotspot.addresses=[];
+    vm.runInContext('showNetworkAddresses(access)',context);
+    assert.equal(el('wifi-addresses').children.length,1);assert.match(el('wifi-addresses').children[0].textContent,/未连接/);
+    assert.match(el('hotspot-addresses').children[0].textContent,/等待分配/);
+    context.access.interfaces.wifi={connected:true,connection:'<img src=x>',addresses:['javascript:evil()', '999.1.2.3']};
+    delete context.access.interfaces.hotspot;vm.runInContext('showNetworkAddresses(access)',context);
+    assert.equal(el('wifi-addresses').children.length,1);
+    assert.match(el('hotspot-addresses').children[0].textContent,/未知/);
+});
+
+test('automatic address refresh is throttled and leaves network drafts and confirmations intact',async()=>{
+    const {context,el}=setup();context.networkState=networkData();let requests=0;
+    el('wifi-password').value='unsaved';el('wifi-profile').value='demo-home';el('wifi-confirm').checked=true;
+    context.fetch=async path=>{requests++;assert.equal(path,'/api/network/addresses');return {ok:true,json:async()=>addresses()};};
+    await context.refreshNetworkAddresses();await context.refreshNetworkAddresses();
+    assert.equal(requests,1);assert.equal(el('wifi-password').value,'unsaved');
+    assert.equal(el('wifi-profile').value,'demo-home');assert.equal(el('wifi-confirm').checked,true);
+    for(const key of ['busy','settingsPending','submitting','networkAddressPending']){
+        context.lastNetworkAddressRead=0;context[key]=true;await context.refreshNetworkAddresses();context[key]=false;
+    }
+    context.otaLocked=()=>true;await context.refreshNetworkAddresses();context.otaLocked=()=>false;
+    context.document.hidden=true;await context.refreshNetworkAddresses();context.document.hidden=false;
+    context.location.hash='#projection';await context.refreshNetworkAddresses();
+    assert.equal(requests,1);
+});
+
+test('disconnect and failed refresh clear old links; late responses cannot restore them',async()=>{
+    const {context,el}=setup();context.networkState=networkData();context.showNetworkAddresses(addresses());
+    let finish;context.fetch=()=>new Promise(resolve=>{finish=resolve;});
+    const pending=context.refreshNetworkAddresses();context.connected=false;await context.refreshNetworkAddresses();
+    finish({ok:true,json:async()=>addresses()});await pending;
+    assert.equal(el('hotspot-addresses').children.length,1);assert.match(el('network-address-note').textContent,/连接中断/);
+    context.connected=true;context.fetch=async()=>{throw Error('offline');};await context.refreshNetworkAddresses();
+    assert.match(el('network-address-note').textContent,/查询失败/);assert.equal(el('wifi-addresses').children.length,1);
+});
+
 test('two switches separate desired settings from actual state and honor task locks',()=>{
     const {context,el}=setup(true);context.data=networkData();vm.runInContext('showNetwork(data)',context);
     assert.equal(el('hotspot-enabled').checked,true);assert.equal(el('wifi-enabled').checked,true);
@@ -60,7 +119,7 @@ test('pending and failure states do not claim success or overwrite draft network
     const {context,el}=setup();context.data=networkData();el('wifi-profile').value='demo-home';
     context.data.preferences.revision=1;vm.runInContext('showNetwork(data)',context);
     assert.equal(el('wifi-profile').value,'demo-home');assert.match(el('hotspot-status').textContent,/等待应用/);
-    assert.match(el('network-control-note').textContent,/等待/);
+    assert.match(el('network-control-note').textContent,/正在应用/);
     context.data.controller.error='Wi-Fi 密码或权限错误';vm.runInContext('showNetwork(data)',context);
     assert.equal(el('network-control-note').textContent,'Wi-Fi 密码或权限错误');assert.equal(el('network-retry').hidden,false);
 });
@@ -96,7 +155,7 @@ test('TLS and simulation do not claim plaintext submission; missing metadata sta
         context.data={can_add:true,credential_transport:transport,profiles:[]};
         vm.runInContext('showNetwork(data)',context);
         assert.equal(el('wifi-transport-warning').hidden,!warning);
-        if(simulation)assert.match(el('wifi-add-hint').textContent,/测试密码/);
+        if(simulation)assert.equal(el('wifi-add-hint').textContent,'');
     }
 });
 

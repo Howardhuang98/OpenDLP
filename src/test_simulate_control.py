@@ -57,6 +57,43 @@ class SimulationTests(unittest.TestCase):
         self.assertFalse(status['active'])
         self.assertIsNone(status['hardware'])
 
+    def test_history_completion_stop_and_machine_auth(self):
+        self.assert_http_error(403, '/api/machine', token=False)
+        self.assert_http_error(403, '/api/history', token=False)
+        self.assertEqual(self.request('/api/machine')['host'], '本机')
+        self.request('/api/preview', dict(source='test'))
+        self.assertEqual(self.request('/api/history')['records'], [])
+        self.request('/api/start', dict(source='test', seconds=1, pwm=17))
+        identity = self.request('/api/history')['records'][0]['id']
+        self.assert_http_error(403, '/api/history/'+identity+'/image', token=False)
+        self.assert_http_error(409, '/api/history/delete', payload=dict(id=identity, confirm=True))
+        self.now += 10
+        self.assertEqual(self.request('/api/history/'+identity)['state'], 'completed')
+        self.request('/api/start', dict(source='test'))
+        self.request('/api/stop', {})
+        self.assertEqual(self.request('/api/history')['records'][0]['state'], 'stopped')
+        self.assert_http_error(400, '/api/history/delete', payload=dict(id=identity))
+        self.request('/api/history/delete', dict(id=identity, confirm=True))
+        self.assert_http_error(404, '/api/history/'+identity)
+        self.assert_http_error(400, '/api/history/..%2Fsettings.json')
+        self.assert_http_error(400, '/api/history?before=bad')
+
+    def test_network_address_endpoint_is_simulated_authenticated_and_task_guarded(self):
+        path = '/api/network/addresses'
+        self.assert_http_error(403, path, token=False)
+        data = self.request(path)
+        self.assertTrue(data['simulation'])
+        self.assertEqual(data['interfaces']['wifi']['addresses'], [])
+        self.assertEqual(data['interfaces']['hotspot']['addresses'], ['192.0.2.1'])
+        self.request('/api/network/connect', dict(uuid='demo-lab', confirm=True))
+        self.assertEqual(self.request(path)['interfaces']['wifi']['addresses'], ['192.0.2.20'])
+        self.request('/api/diagnose', {})
+        self.assert_http_error(409, path)
+        self.request('/api/stop', {})
+        self.request('/api/ota/check', {})
+        self.request('/api/ota/install', {'version': 'v0.3', 'confirm': True})
+        self.assert_http_error(409, path)
+
     def test_shared_page_mode_and_token(self):
         html = self.request('/').decode()
         self.assertIn('data-mode="simulation"', html)
@@ -214,7 +251,7 @@ class SimulationTests(unittest.TestCase):
 
     def test_no_hardware_or_process_imports(self):
         allowed = {'argparse', 'datetime', 'http', 'io', 'json', 'math', 'pathlib',
-                   'secrets', 'threading', 'time', 'PIL', 'image_preview', 'base64', 'hashlib', 'app_settings', 'copy', 'uuid', 'wifi_config', 'network_preferences', 'calibration_workflow', 'simulated_ota'}
+                   'secrets', 'threading', 'time', 'PIL', 'image_preview', 'base64', 'hashlib', 'app_settings', 'copy', 'uuid', 'wifi_config', 'network_preferences', 'calibration_workflow', 'simulated_ota', 'exposure_history', 'machine_status'}
         for filename in ('simulate_control.py', 'image_preview.py', 'app_settings.py', 'wifi_config.py', 'network_preferences.py', 'calibration_workflow.py', 'simulated_ota.py'):
             tree = ast.parse(Path(__file__).with_name(filename).read_text(encoding='utf-8'))
             for node in ast.walk(tree):

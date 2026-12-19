@@ -8,6 +8,8 @@
 
 ## 从这里开始
 
+中文 Wiki 源稿见 [使用手册](wiki/Home.md)，包含部署、图案编辑、尺寸标定、网络、更新恢复及故障排查。页面内导航采用 GitHub Wiki 链接格式；发布与维护见 [Wiki 维护](wiki/Wiki-Maintenance.md)。
+
 | 你现在要做什么 | 入口 |
 | --- | --- |
 | 只有电脑，先试界面 | 下方“本机预览”，或 [模拟模式说明](docs/local-preview.md) |
@@ -16,6 +18,7 @@
 | 使用投影、编辑图案 | [网页使用说明](docs/web-control.md) · [图案编辑器](docs/pattern-editor.md) |
 | 手动标定、配置 Wi-Fi | [标定与设置](docs/calibration-settings.md) · [热点维护](docs/concurrent-wifi.md) |
 | 从 GitHub 更新软件 | [OTA 启用、发布与恢复](docs/ota.md) |
+| 查看 PCB 和 3D 结构 | [硬件文件与打开方式](hardware/README.md) |
 
 ## 本机预览
 
@@ -53,7 +56,7 @@ python src/simulate_control.py
 
 ## 主要功能
 
-| 功能 | v0.2 |
+| 功能 | 当前源码（含未发布改动） |
 | --- | --- |
 | 图案编辑 | 2560 × 1440 灰度画布；内置测试图案，导入 PNG、JPEG、BMP、TIFF、WebP、GIF |
 | 变换 | 拖动、旋转、缩放、翻转、反相、阈值、像素定位；允许越界，画布外内容不投影 |
@@ -61,10 +64,20 @@ python src/simulate_control.py
 | 尺寸标定 | 手动向导：准备 → 测量 → 独立复核 → 保存；X/Y 毫米换算，不需要相机 |
 | 曝光 | 单次 0.1–120 秒，按 60 帧/秒换算整数帧；PWM 0–1023，默认 100 |
 | 自检与任务 | 不曝光自检、单任务互斥、停止请求和日志 |
-| 设置 | 默认参数、热点／Wi-Fi 双开关、搜索与添加网络、选择默认 Wi-Fi |
+| 机器状态 | CPU、内存、CPU 温度、存储占用与运行时间，每 5 秒刷新 |
+| 历史记录 | 自动保存最终图案、曝光／变换参数和标定快照；查看、下载与删除 |
+| 设置 | 默认参数、热点／Wi-Fi 双开关、分别显示实际 IP 和访问地址、搜索与添加网络、选择默认 Wi-Fi |
 | 更新 | GitHub 正式 Release 检查，确认后安装应用更新，保留运行配置并提供恢复机制 |
 
-“投影”页处理图案与曝光，“设置”页处理标定、网络和更新。切页保留草稿，刷新／关闭会丢失未保存内容。实际曝光前需现场核对图案、参数和 UV 防护；PWM 数值不等于实测光强。
+“投影”页处理图案、曝光与历史记录，“设置”页处理机器状态、标定、网络和更新。切页保留草稿，刷新／关闭会丢失未保存内容。实际曝光前需现场核对图案、参数和 UV 防护；PWM 数值不等于实测光强。
+
+### 历史记录与机器状态
+
+投影页下方展开“历史记录”，查看缩略图、执行时间和结果；点击“查看”可下载原始 2560 × 1440 PNG 和 JSON 配置。每次曝光（包括标定投影）自动保存最终输出图案、秒数、帧数、PWM、图案变换及当时的标定，单纯预览和自检不入库。结果区分进行中、完成、停止、失败和服务重启后的结果未知；不自动删除旧记录。
+
+实机历史保存在 `control_data/history.sqlite3`，CLI 模拟历史保存在 `src/simulation_data/history.sqlite3`，重启仍保留。删除按钮同时删除该记录的图片与配置，需确认，不能删除正在曝光的记录。删除不可撤销，可先下载备份。部署与 OTA 保留整个 `control_data/`；手工备份数据库前先停止服务。新增历史功能不会自动补录以前被覆盖的任务。
+
+设置页“机器状态”显示服务所在设备的实际数据：树莓派读自身状态，模拟服务读当前电脑状态。缺失的传感器显示 `—`；CPU 占用需要两个采样点，首次读取可能暂空。只在设置页可见时查询，每 5 秒刷新，不调用硬件驱动。
 
 ## 程序关系
 
@@ -73,6 +86,9 @@ flowchart TD
     UI["浏览器 control.html"] --> WEB["web_control.py · HTTP 80<br/>校验、状态、互斥调度"]
     WEB --> PREVIEW["image_preview.py<br/>预览与最终图像"]
     WEB --> DATA["control_data/<br/>标定、偏好、任务与日志"]
+    WEB --> HISTORY["exposure_history.py<br/>图案与配置历史数据库"]
+    HISTORY --> DATA
+    WEB --> METRICS["machine_status.py<br/>只读系统状态"]
     WEB --> EXP["exposure_worker.py<br/>曝光子进程"]
     WEB --> DIAG["check_startup.py<br/>自检子进程"]
     EXP --> DRIVER["UV_projector/<br/>GPIO / I²C / SPI"]
@@ -89,6 +105,9 @@ flowchart TD
 ```text
 .
 ├── VERSION / CHANGELOG.md / LICENSE
+├── hardware/
+│   ├── pcb/                 KiCad 工程、库、素材与制造输出
+│   └── mechanical/          FreeCAD 结构源文件
 ├── deploy/
 │   ├── README.md             完整部署教程
 │   ├── AI_DEPLOY.md          AI + SSH 操作边界与交接
@@ -105,14 +124,15 @@ flowchart TD
     ├── network_settings.py / network_preferences.py / wifi_provision.py
     ├── ota_update.py / simulated_ota.py
     ├── exposure_worker.py / check_startup.py
+    ├── exposure_history.py / machine_status.py
     ├── UV_projector/        底层驱动
     ├── network/             系统热点组件
     └── test_*               Python 与前端测试
 ```
 
-源码运行数据在 `src/control_data/`；正式部署后在 `~/dlp-test/control_data/`，不提交 Git。备份也留在设备本地，具体位置见部署教程。PCB、外壳和历史演示素材可从整理前的提交 `d329979` 找回；原 SD 卡核对记录见 [归档说明](docs/archive/sd-card-import.md)。
+源码运行数据在 `src/control_data/`；正式部署后在 `~/dlp-test/control_data/`，不提交 Git。备份也留在设备本地，具体位置见部署教程。新添加的 PCB 和 3D 结构已整理到 [hardware/](hardware/README.md)；更早的硬件及演示素材仍可从提交 `d329979` 找回。原 SD 卡核对记录见 [归档说明](docs/archive/sd-card-import.md)。
 
-测试源码保留在仓库，但不进入 SSH／OTA 安装包。`.temp/` 用于本地构建和调试产物，不提交 Git；旧截图与试验包可清理，正式发布附件须与标签对应保存。`structure/` 和 `.local-archive/` 中的本地设计及原始归档也不提交 Git，不应作为缓存删除。不要清理 `control_data/` 或 `simulation_data/` 来腾出空间，它们可能包含标定及用户设置。
+测试源码和 `hardware/` 保留在仓库，但不进入 SSH／OTA 安装包。`.temp/` 用于本地构建和调试产物，不提交 Git；旧截图与试验包可清理，正式发布附件须与标签对应保存。硬件自动备份及本地缓存已转移到 `.local-archive/hardware-import-2026-12-19/`，原始归档仍保留且不提交 Git；不要将其当作无用文件删除。不要清理 `control_data/` 或 `simulation_data/` 来腾出空间，它们可能包含标定及用户设置。
 
 ## 开发与测试
 

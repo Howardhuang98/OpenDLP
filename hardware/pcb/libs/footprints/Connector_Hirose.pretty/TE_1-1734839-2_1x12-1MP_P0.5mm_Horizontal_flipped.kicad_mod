@@ -1,0 +1,378 @@
+(footprint "TE_1-1734839-2_1x12-1MP_P0.5mm_Horizontal_flipped"
+	(version 20260206)
+	(generator "pcbnew")
+	(generator_version "10.0")
+	(layer "F.Cu")
+	(descr "TE FPC connector, 12 top-side contacts, 0.5mm pitch, SMT, https://www.te.com/commerce/DocumentDelivery/DDEController?Action=showdoc&DocId=Customer+Drawing%7F1734839%7FC%7Fpdf%7FEnglish%7FENG_CD_1734839_C_C_1734839.pdf%7F4-1734839-0")
+	(tags "te fpc 1734839")
+	(property "Reference" "U1"
+		(at -2.75 -3 0)
+		(layer "F.SilkS")
+		(hide yes)
+		(uuid "c28011db-65bc-4e60-940a-4b8ba39330ce")
+		(effects
+			(font
+				(size 1 1)
+				(thickness 0.15)
+			)
+		)
+	)
+	(property "Value" "~"
+		(at -2.75 6.3 0)
+		(layer "F.Fab")
+		(uuid "fcab590b-48e5-45e2-8de7-95c51a3cc43a")
+		(effects
+			(font
+				(size 1 1)
+				(thickness 0.15)
+			)
+		)
+	)
+	(property "Datasheet" ""
+		(at -2.75 1.35 0)
+		(layer "F.Fab")
+		(hide yes)
+		(uuid "7b782708-1250-4b02-b10e-d3ba6dbd4162")
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+		)
+	)
+	(property "Description" ""
+		(at -2.75 1.35 0)
+		(layer "F.Fab")
+		(hide yes)
+		(uuid "32d01b96-2659-4d1b-89ff-67d69f6fa59b")
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+		)
+	)
+	(property "KiLib_Generator" "connector/TE_Connectivity"
+		(at -2.75 1.35 0)
+		(layer "F.SilkS")
+		(hide yes)
+		(uuid "206ec83b-3dcc-44df-9c74-fc211c8205f0")
+		(effects
+			(font
+				(size 1 1)
+				(thickness 0.15)
+			)
+		)
+	)
+	(sheetname "/")
+	(sheetfile "PCB-v1.kicad_sch")
+	(attr smd)
+	(duplicate_pad_numbers_are_jumpers no)
+	(fp_line
+		(start -8.575 3.39)
+		(end -8.575 3.99)
+		(stroke
+			(width 0.12)
+			(type solid)
+		)
+		(layer "F.SilkS")
+		(uuid "cfd00b72-1b03-4c2e-82fc-476103888c6e")
+	)
+	(fp_line
+		(start -8.465 3.39)
+		(end -8.575 3.39)
+		(stroke
+			(width 0.12)
+			(type solid)
+		)
+		(layer "F.SilkS")
+		(uuid "3bebd5bb-2251-433b-979a-a2472d0f59b2")
+	)
+	(fp_line
+		(start -5.7 0.8)
+		(end -5.5 1.2)
+		(stroke
+			(width 0.12)
+			(type solid)
+		)
+		(layer "F.SilkS")
+		(uuid "5edb5f38-23ce-402c-bac3-a60f93f3b5d4")
+	)
+	(fp_line
+		(start -5.5 1.2)
+		(end -5.3 0.8)
+		(stroke
+			(width 0.12)
+			(type solid)
+		)
+		(layer "F.SilkS")
+		(uuid "a65c236e-b02c-450a-b9d6-cb0dbc28eb56")
+	)
+	(fp_line
+		(start -5.3 0.8)
+		(end -5.7 0.8)
+		(stroke
+			(width 0.12)
+			(type solid)
+		)
+		(layer "F.SilkS")
+		(uuid "c3c8db49-1b85-4e35-84df-3504e93cb9ae")
+	)
+	(fp_line
+		(start 2.965 3.39)
+		(end 3.075 3.39)
+		(stroke
+			(width 0.12)
+			(type solid)
+		)
+		(layer "F.SilkS")
+		(uuid "efe8d9dc-3de0-4420-b63f-5836a2cd4416")
+	)
+	(fp_line
+		(start 3.075 3.39)
+		(end 3.075 3.99)
+		(stroke
+			(width 0.12)
+			(type solid)
+		)
+		(layer "F.SilkS")
+		(uuid "e0cae4c7-2add-4d4c-a34e-69459f0c0235")
+	)
+	(fp_line
+		(start 2.855 4.1)
+		(end -8.355 4.1)
+		(stroke
+			(width 0.1)
+			(type solid)
+		)
+		(layer "Dwgs.User")
+		(uuid "2c77851d-8e9f-4c40-9cff-0de124393979")
+	)
+	(fp_rect
+		(start -8.97 -2)
+		(end 3.47 5.6)
+		(stroke
+			(width 0.05)
+			(type solid)
+		)
+		(fill no)
+		(layer "F.CrtYd")
+		(uuid "aa23fed9-e039-4058-a4ee-b569acdae132")
+	)
+	(fp_line
+		(start -8.465 3.5)
+		(end -7.81 3.5)
+		(stroke
+			(width 0.1)
+			(type solid)
+		)
+		(layer "F.Fab")
+		(uuid "e6867ad9-1293-46f7-8547-3043313bcb46")
+	)
+	(fp_line
+		(start -8.465 5.1)
+		(end -8.465 3.5)
+		(stroke
+			(width 0.1)
+			(type solid)
+		)
+		(layer "F.Fab")
+		(uuid "0e36ffc7-657c-4de4-9bf4-59660e449a0c")
+	)
+	(fp_line
+		(start -7.81 0.7)
+		(end 2.31 0.7)
+		(stroke
+			(width 0.1)
+			(type solid)
+		)
+		(layer "F.Fab")
+		(uuid "9a9a8f07-af3b-4af4-9fcd-8769d7b1c454")
+	)
+	(fp_line
+		(start -7.81 3.5)
+		(end -7.81 0.7)
+		(stroke
+			(width 0.1)
+			(type solid)
+		)
+		(layer "F.Fab")
+		(uuid "2fa28c51-7d5c-45a6-b561-e1e67745b6fa")
+	)
+	(fp_line
+		(start -5.9 0.7)
+		(end -5.5 1.5)
+		(stroke
+			(width 0.1)
+			(type solid)
+		)
+		(layer "F.Fab")
+		(uuid "99b07840-cef3-4d92-b84b-c9c302e329de")
+	)
+	(fp_line
+		(start -5.5 1.5)
+		(end -5.1 0.7)
+		(stroke
+			(width 0.1)
+			(type solid)
+		)
+		(layer "F.Fab")
+		(uuid "def15cb0-a31f-4292-aa26-a7c10e033084")
+	)
+	(fp_line
+		(start 2.31 0.7)
+		(end 2.31 3.5)
+		(stroke
+			(width 0.1)
+			(type solid)
+		)
+		(layer "F.Fab")
+		(uuid "ece95b32-4974-459f-bfcc-ad7a67102c94")
+	)
+	(fp_line
+		(start 2.31 3.5)
+		(end 2.965 3.5)
+		(stroke
+			(width 0.1)
+			(type solid)
+		)
+		(layer "F.Fab")
+		(uuid "f6ff70d9-e3a8-4bbd-ad56-2b9c374243e0")
+	)
+	(fp_line
+		(start 2.965 3.5)
+		(end 2.965 5.1)
+		(stroke
+			(width 0.1)
+			(type solid)
+		)
+		(layer "F.Fab")
+		(uuid "78b96b47-d355-40d1-bc1a-7113dea27e9e")
+	)
+	(fp_line
+		(start 2.965 5.1)
+		(end -8.465 5.1)
+		(stroke
+			(width 0.1)
+			(type solid)
+		)
+		(layer "F.Fab")
+		(uuid "2b4c1103-6bf9-4bfc-9aea-8c423a9e0f0c")
+	)
+	(fp_text user "PCB Edge"
+		(at -2.75 4.6 0)
+		(layer "Dwgs.User")
+		(uuid "0d9c35e1-eb5f-4fbf-b311-7b06d96c1e1c")
+		(effects
+			(font
+				(size 0.5 0.5)
+				(thickness 0.08)
+			)
+		)
+	)
+	(fp_text user "${REFERENCE}"
+		(at -2.75 2.9 0)
+		(layer "F.Fab")
+		(uuid "d306f7a3-6ecc-4b7c-aef9-6004bd99e07f")
+		(effects
+			(font
+				(size 1 1)
+				(thickness 0.15)
+			)
+		)
+	)
+	(pad "1" smd rect
+		(at 0 -0.375)
+		(size 0.3 1.85)
+		(layers "F.Cu" "F.Mask" "F.Paste")
+		(uuid "505b09ec-2453-49ba-a9da-7d8d633368af")
+	)
+	(pad "2" smd rect
+		(at -0.5 -0.375)
+		(size 0.3 1.85)
+		(layers "F.Cu" "F.Mask" "F.Paste")
+		(uuid "1b1954c0-c01f-4681-a88a-44ee9542b764")
+	)
+	(pad "3" smd rect
+		(at -1 -0.375)
+		(size 0.3 1.85)
+		(layers "F.Cu" "F.Mask" "F.Paste")
+		(uuid "4f668a2f-db62-45c6-b985-a3888b5f4dba")
+	)
+	(pad "4" smd rect
+		(at -1.5 -0.375)
+		(size 0.3 1.85)
+		(layers "F.Cu" "F.Mask" "F.Paste")
+		(uuid "5efc6e25-833d-405e-bcd0-7bf0f2299b97")
+	)
+	(pad "5" smd rect
+		(at -2 -0.375)
+		(size 0.3 1.85)
+		(layers "F.Cu" "F.Mask" "F.Paste")
+		(uuid "be138fb6-1d6f-4602-8a88-d946066ae67e")
+	)
+	(pad "6" smd rect
+		(at -2.5 -0.375)
+		(size 0.3 1.85)
+		(layers "F.Cu" "F.Mask" "F.Paste")
+		(uuid "d3f5585b-f419-4f95-98f8-ea94f9421be9")
+	)
+	(pad "7" smd rect
+		(at -3 -0.375)
+		(size 0.3 1.85)
+		(layers "F.Cu" "F.Mask" "F.Paste")
+		(uuid "89b56c8f-7421-4f27-9ba0-dad3a6591074")
+	)
+	(pad "8" smd rect
+		(at -3.5 -0.375)
+		(size 0.3 1.85)
+		(layers "F.Cu" "F.Mask" "F.Paste")
+		(uuid "fb106f65-3f48-41cf-bb61-e0f7aca07068")
+	)
+	(pad "9" smd rect
+		(at -4 -0.375)
+		(size 0.3 1.85)
+		(layers "F.Cu" "F.Mask" "F.Paste")
+		(uuid "bb323414-7dc2-40ee-8cfe-362969cda342")
+	)
+	(pad "10" smd rect
+		(at -4.5 -0.375)
+		(size 0.3 1.85)
+		(layers "F.Cu" "F.Mask" "F.Paste")
+		(uuid "8e973d5a-b3dd-4e10-b9b3-14e896ba7315")
+	)
+	(pad "11" smd rect
+		(at -5 -0.375)
+		(size 0.3 1.85)
+		(layers "F.Cu" "F.Mask" "F.Paste")
+		(uuid "f847d7d7-41e5-4369-8b10-8893a75c1dad")
+	)
+	(pad "12" smd rect
+		(at -5.5 -0.375)
+		(size 0.3 1.85)
+		(layers "F.Cu" "F.Mask" "F.Paste")
+		(uuid "55ad078f-bafe-4238-aefa-88d8191e094e")
+	)
+	(pad "MP" smd rect
+		(at -7.17 1.7)
+		(size 2.3 3.1)
+		(layers "F.Cu" "F.Mask" "F.Paste")
+		(uuid "99f77b3f-d2ab-4017-9ce5-a9b91e8df256")
+	)
+	(pad "MP" smd rect
+		(at 1.67 1.7)
+		(size 2.3 3.1)
+		(layers "F.Cu" "F.Mask" "F.Paste")
+		(uuid "05a69fb7-e7ad-46f0-a3f2-277e63f4ba75")
+	)
+	(embedded_fonts no)
+	(model "${KIPRJMOD}/libs/3dmodels/kicad/Connector_FFC-FPC.3dshapes/TE_1-1734839-2_1x12-1MP_P0.5mm_Horizontal.step"
+		(offset
+			(xyz -2.75 -1.35 0)
+		)
+		(scale
+			(xyz 1 1 1)
+		)
+		(rotate
+			(xyz 0 0 0)
+		)
+	)
+)

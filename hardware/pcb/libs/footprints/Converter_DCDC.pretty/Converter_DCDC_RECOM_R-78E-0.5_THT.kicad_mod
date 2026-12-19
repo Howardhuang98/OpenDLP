@@ -1,0 +1,264 @@
+(footprint "Converter_DCDC_RECOM_R-78E-0.5_THT"
+	(version 20260206)
+	(generator "pcbnew")
+	(generator_version "10.0")
+	(layer "F.Cu")
+	(descr "DCDC-Converter, RECOM, RECOM_R-78E-0.5, SIP-3, pitch 2.54mm, package size 11.6x8.5x10.4mm^3, https://www.recom-power.com/pdf/Innoline/R-78Exx-0.5.pdf")
+	(tags "dc-dc recom buck sip-3 pitch 2.54mm")
+	(property "Reference" "U2"
+		(at 2.54 -7.56 0)
+		(layer "F.SilkS")
+		(hide yes)
+		(uuid "b9371717-9865-4cd7-9576-a5f6967b36f9")
+		(effects
+			(font
+				(size 1 1)
+				(thickness 0.15)
+			)
+		)
+	)
+	(property "Value" "P78E05-1000"
+		(at 2.54 3 0)
+		(layer "F.Fab")
+		(uuid "a243efee-7554-46b4-9aa6-195f0bec9446")
+		(effects
+			(font
+				(size 1 1)
+				(thickness 0.15)
+			)
+		)
+	)
+	(property "Datasheet" "https://power.murata.com/data/power/oki-78sr.pdf"
+		(at 0 0 0)
+		(layer "F.Fab")
+		(hide yes)
+		(uuid "014b1200-d756-4367-a192-e2bbd2b979bf")
+		(effects
+			(font
+				(size 1.27 1.27)
+				(thickness 0.15)
+			)
+		)
+	)
+	(property "Description" ""
+		(at 0 0 0)
+		(layer "F.Fab")
+		(hide yes)
+		(uuid "8b284a83-0191-4c80-a2f8-709e758aa881")
+		(effects
+			(font
+				(size 1.27 1.27)
+				(thickness 0.15)
+			)
+		)
+	)
+	(property "KiLib_Generator" "Recom_DCDC"
+		(at 0 0 0)
+		(layer "F.SilkS")
+		(hide yes)
+		(uuid "84fbca83-179a-4446-b447-fada99575beb")
+		(effects
+			(font
+				(size 1 1)
+				(thickness 0.15)
+			)
+		)
+	)
+	(property "Field5" ""
+		(at 40.386 203.048 270)
+		(layer "F.Fab")
+		(hide yes)
+		(uuid "e2fc5eef-83ab-411c-a947-f0764545ffe4")
+		(effects
+			(font
+				(size 1 1)
+				(thickness 0.15)
+			)
+		)
+	)
+	(property "Mouser" "490-P78E05-1000"
+		(at 40.386 203.048 270)
+		(layer "F.Fab")
+		(hide yes)
+		(uuid "1a89dfa5-5c40-41d1-9859-f34fb7f55b77")
+		(effects
+			(font
+				(size 1 1)
+				(thickness 0.15)
+			)
+		)
+	)
+	(property ki_fp_filters "Converter*DCDC*Murata*OKI*78SR*Vertical*")
+	(sheetname "/")
+	(sheetfile "PCB-v1.kicad_sch")
+	(attr through_hole)
+	(duplicate_pad_numbers_are_jumpers no)
+	(fp_line
+		(start -3.61 1.06)
+		(end -3.61 2.3)
+		(stroke
+			(width 0.12)
+			(type solid)
+		)
+		(layer "F.SilkS")
+		(uuid "83020805-25eb-4be8-a508-fce4461e718c")
+	)
+	(fp_line
+		(start -3.61 2.3)
+		(end -2.37 2.3)
+		(stroke
+			(width 0.12)
+			(type solid)
+		)
+		(layer "F.SilkS")
+		(uuid "5b5a9b09-b3db-4def-af18-3a6566ff8226")
+	)
+	(fp_line
+		(start -3.37 -6.56)
+		(end 8.35 -6.56)
+		(stroke
+			(width 0.12)
+			(type solid)
+		)
+		(layer "F.SilkS")
+		(uuid "c102c83c-48df-41b4-901e-def7f16e819d")
+	)
+	(fp_line
+		(start -3.37 2.06)
+		(end -3.37 -6.56)
+		(stroke
+			(width 0.12)
+			(type solid)
+		)
+		(layer "F.SilkS")
+		(uuid "0a45b15e-bc13-4cdb-adf7-9cfe58169469")
+	)
+	(fp_line
+		(start 8.35 -6.56)
+		(end 8.35 2.06)
+		(stroke
+			(width 0.12)
+			(type solid)
+		)
+		(layer "F.SilkS")
+		(uuid "139a9909-67a9-4a79-883e-de665ba25c84")
+	)
+	(fp_line
+		(start 8.35 2.06)
+		(end -3.37 2.06)
+		(stroke
+			(width 0.12)
+			(type solid)
+		)
+		(layer "F.SilkS")
+		(uuid "257778b2-357c-4a54-8c77-b5c25c6799f8")
+	)
+	(fp_rect
+		(start -3.57 -6.75)
+		(end 8.54 2.25)
+		(stroke
+			(width 0.05)
+			(type solid)
+		)
+		(fill no)
+		(layer "F.CrtYd")
+		(uuid "2d934f87-4253-4bac-b791-8ec8eaddd508")
+	)
+	(fp_line
+		(start -3.31 -6.5)
+		(end 8.29 -6.5)
+		(stroke
+			(width 0.1)
+			(type solid)
+		)
+		(layer "F.Fab")
+		(uuid "e92790ee-413a-4984-b171-073e8f824f8d")
+	)
+	(fp_line
+		(start -3.31 1)
+		(end -3.31 -6.5)
+		(stroke
+			(width 0.1)
+			(type solid)
+		)
+		(layer "F.Fab")
+		(uuid "2cef35b1-1462-4155-af03-0a7190e166be")
+	)
+	(fp_line
+		(start -2.31 2)
+		(end -3.31 1)
+		(stroke
+			(width 0.1)
+			(type solid)
+		)
+		(layer "F.Fab")
+		(uuid "9f0e324a-5206-4068-bbf2-eb4e76479f56")
+	)
+	(fp_line
+		(start 8.29 -6.5)
+		(end 8.29 2)
+		(stroke
+			(width 0.1)
+			(type solid)
+		)
+		(layer "F.Fab")
+		(uuid "ace1cf3e-c60f-4d1c-8594-d74fc5087442")
+	)
+	(fp_line
+		(start 8.29 2)
+		(end -2.31 2)
+		(stroke
+			(width 0.1)
+			(type solid)
+		)
+		(layer "F.Fab")
+		(uuid "c4f28e0c-055e-4f6e-8973-c3109448d2a6")
+	)
+	(fp_text user "${REFERENCE}"
+		(at 2.54 -2.25 0)
+		(layer "F.Fab")
+		(uuid "a5e43672-59e6-46b3-9d24-3b2278a95b93")
+		(effects
+			(font
+				(size 1 1)
+				(thickness 0.15)
+			)
+		)
+	)
+	(pad "1" thru_hole rect
+		(at 0 0)
+		(size 1.5 2.3)
+		(drill 1)
+		(layers "*.Cu" "*.Mask")
+		(remove_unused_layers no)
+		(uuid "4db0d930-8cc7-415f-a5a1-00cc498eb0aa")
+	)
+	(pad "2" thru_hole oval
+		(at 2.54 0)
+		(size 1.5 2.3)
+		(drill 1)
+		(layers "*.Cu" "*.Mask")
+		(remove_unused_layers no)
+		(uuid "37ea96c9-eba4-4076-94a9-7a356027ed75")
+	)
+	(pad "3" thru_hole oval
+		(at 5.08 0)
+		(size 1.5 2.3)
+		(drill 1)
+		(layers "*.Cu" "*.Mask")
+		(remove_unused_layers no)
+		(uuid "0e199f5b-89b4-4373-a486-964d6860659b")
+	)
+	(embedded_fonts no)
+	(model "${KIPRJMOD}/libs/3dmodels/kicad/Converter_DCDC.3dshapes/Converter_DCDC_RECOM_R-78E-0.5_THT.step"
+		(offset
+			(xyz 0 0 0)
+		)
+		(scale
+			(xyz 1 1 1)
+		)
+		(rotate
+			(xyz 0 0 0)
+		)
+	)
+)

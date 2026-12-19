@@ -1,0 +1,265 @@
+{
+  "schema": 1,
+  "date": "2026-12-19",
+  "kicad_version": "10.0.7",
+  "notes": [
+    "Board layout is unchanged; only model references and plot output directory changed.",
+    "Schematic is byte-identical to the original. Base symbols extracted from its embedded cache.",
+    "For repeated footprint IDs the first board instance is the library representative; other board instances remain unchanged.",
+    "U1 already has different schematic and PCB footprint assignments; both libraries are preserved."
+  ],
+  "missing_models": [
+    {
+      "original_reference": "${KICAD10_3DMODEL_DIR}/Connector_Molex.3dshapes/Molex_Pico-Clasp_501331-1207_1x12-1MP_P1.00mm_Vertical.step",
+      "expected_path": "libs/3dmodels/kicad/Connector_Molex.3dshapes/Molex_Pico-Clasp_501331-1207_1x12-1MP_P1.00mm_Vertical.step",
+      "status": "Missing from original installation; no substitute used"
+    },
+    {
+      "original_reference": "${KICAD10_3DMODEL_DIR}/Connector_Molex.3dshapes/Molex_Pico-Clasp_501331-0807_1x08-1MP_P1.00mm_Vertical.step",
+      "expected_path": "libs/3dmodels/kicad/Connector_Molex.3dshapes/Molex_Pico-Clasp_501331-0807_1x08-1MP_P1.00mm_Vertical.step",
+      "status": "Missing from original installation; no substitute used"
+    },
+    {
+      "original_reference": "${KICAD10_3DMODEL_DIR}/Connector_FFC-FPC.3dshapes/TE_1-1734839-2_1x12-1MP_P0.5mm_Horizontal.step",
+      "expected_path": "libs/3dmodels/kicad/Connector_FFC-FPC.3dshapes/TE_1-1734839-2_1x12-1MP_P0.5mm_Horizontal.step",
+      "status": "Missing from original installation; no substitute used"
+    }
+  ],
+  "files": [
+    {
+      "kind": "symbol_library",
+      "source": "PCB-v1.kicad_sch/lib_symbols",
+      "path": "libs/symbols/Connector.kicad_sym",
+      "sha256": "3de2995b8d6de0d849cefca8d9e5259f9655bcc329bce34084404ee30cdef449"
+    },
+    {
+      "kind": "symbol_library",
+      "source": "PCB-v1.kicad_sch/lib_symbols",
+      "path": "libs/symbols/Connector_Generic.kicad_sym",
+      "sha256": "06a12edc2c49195361e9fa8fd6fd03b2222e1e9933535d0df23ac4e65e99519f"
+    },
+    {
+      "kind": "symbol_library",
+      "source": "PCB-v1.kicad_sch/lib_symbols",
+      "path": "libs/symbols/Converter_DCDC.kicad_sym",
+      "sha256": "a3a69fcdadb5ae22a15845b1a0b05c1367d4de80c92ba0aa17c4807158d2a36a"
+    },
+    {
+      "kind": "symbol_library",
+      "source": "PCB-v1.kicad_sch/lib_symbols",
+      "path": "libs/symbols/Device.kicad_sym",
+      "sha256": "2e5313333cca2d83a799cbc5b2a4226509106e66ee86d1a235f352618f24c413"
+    },
+    {
+      "kind": "symbol_library",
+      "source": "PCB-v1.kicad_sch/lib_symbols",
+      "path": "libs/symbols/Transistor_FET.kicad_sym",
+      "sha256": "f3c250aff06249da4da7a7c23009f5d0fcca755857d3bbda0f9de2a2517885c8"
+    },
+    {
+      "kind": "symbol_library",
+      "source": "PCB-v1.kicad_sch/lib_symbols",
+      "path": "libs/symbols/lcd.kicad_sym",
+      "sha256": "f3af33f5a54c989070f7ec6acc6777ffda1d6758d6af7f7a6e345b302d07047a"
+    },
+    {
+      "kind": "symbol_library",
+      "source": "PCB-v1.kicad_sch/lib_symbols",
+      "path": "libs/symbols/power.kicad_sym",
+      "sha256": "e2d47fff59a8ec8dea1f007d8501f48c53e81ae392c9143fcc10b53856ac93de"
+    },
+    {
+      "kind": "footprint",
+      "identifier": "Connector_PinSocket_2.54mm:PinSocket_2x20_P2.54mm_Vertical",
+      "source": "PCB-v1.kicad_pcb/J1",
+      "path": "libs/footprints/Connector_PinSocket_2.54mm.pretty/PinSocket_2x20_P2.54mm_Vertical.kicad_mod",
+      "sha256": "1487a4f1fb543669552f3b5b45a475bbc9e0854be47923bfa1e5c3c887ea6ac9"
+    },
+    {
+      "kind": "footprint",
+      "identifier": "MountingHole:MountingHole_2.7mm_M2.5",
+      "source": "PCB-v1.kicad_pcb/REF**",
+      "path": "libs/footprints/MountingHole.pretty/MountingHole_2.7mm_M2.5.kicad_mod",
+      "sha256": "ff332ab8d8c2bdb165a576540cac69f604aeb54b1fb2668ccb2f259c670609e0"
+    },
+    {
+      "kind": "footprint",
+      "identifier": "Resistor_SMD:R_1206_3216Metric_Pad1.30x1.75mm_HandSolder",
+      "source": "PCB-v1.kicad_pcb/R2",
+      "path": "libs/footprints/Resistor_SMD.pretty/R_1206_3216Metric_Pad1.30x1.75mm_HandSolder.kicad_mod",
+      "sha256": "6ee4e3beb18866d19a8a4bf34318e2a709bd290822166ab5b8521cfb7ea3074a"
+    },
+    {
+      "kind": "footprint",
+      "identifier": "Connector_Molex:Molex_Pico-Clasp_501331-1207_1x12-1MP_P1.00mm_Vertical",
+      "source": "PCB-v1.kicad_pcb/J2",
+      "path": "libs/footprints/Connector_Molex.pretty/Molex_Pico-Clasp_501331-1207_1x12-1MP_P1.00mm_Vertical.kicad_mod",
+      "sha256": "1629128a48cdf2903d13a83e60672eceaefe195a235d63ca277f7d5d363a7f21"
+    },
+    {
+      "kind": "footprint",
+      "identifier": "Capacitor_SMD:CP_Elec_6.3x7.7",
+      "source": "PCB-v1.kicad_pcb/C1",
+      "path": "libs/footprints/Capacitor_SMD.pretty/CP_Elec_6.3x7.7.kicad_mod",
+      "sha256": "d514e4fa06de6b43ffafd6e6fc4ae2bca2ddd19f494d2636d1027fa05ae9f092"
+    },
+    {
+      "kind": "footprint",
+      "identifier": "TestPoint:TestPoint_Pad_D1.5mm",
+      "source": "PCB-v1.kicad_pcb/TP1",
+      "path": "libs/footprints/TestPoint.pretty/TestPoint_Pad_D1.5mm.kicad_mod",
+      "sha256": "f3d2cdb45a0730d746a964293985f35358c3af11ff673830a6bd532ec5a3e74c"
+    },
+    {
+      "kind": "footprint",
+      "identifier": "Converter_DCDC:Converter_DCDC_RECOM_R-78E-0.5_THT",
+      "source": "PCB-v1.kicad_pcb/U2",
+      "path": "libs/footprints/Converter_DCDC.pretty/Converter_DCDC_RECOM_R-78E-0.5_THT.kicad_mod",
+      "sha256": "17ce495fd8d6d47ac1af3a4f560ce745da96cc24e6a5a3e0cedea131c2c7da6f"
+    },
+    {
+      "kind": "footprint",
+      "identifier": "LED_SMD:LED_1206_3216Metric_Pad1.42x1.75mm_HandSolder",
+      "source": "PCB-v1.kicad_pcb/D3",
+      "path": "libs/footprints/LED_SMD.pretty/LED_1206_3216Metric_Pad1.42x1.75mm_HandSolder.kicad_mod",
+      "sha256": "6d47b916ce232e8504270d71bbc313b03aab042f676376ba97dff4a628aa3ce2"
+    },
+    {
+      "kind": "footprint",
+      "identifier": "PCM_JLCPCB:C_1206",
+      "source": "PCB-v1.kicad_pcb/C2",
+      "path": "libs/footprints/PCM_JLCPCB.pretty/C_1206.kicad_mod",
+      "sha256": "95ddef41b9240d7a53c23dbeb934ec45a523a9e176c518c84d89a23bd4dcfe73"
+    },
+    {
+      "kind": "footprint",
+      "identifier": "HH-Library:HAOYU",
+      "source": "PCB-v1.kicad_pcb/J4",
+      "path": "libs/footprints/HH-Library.pretty/HAOYU.kicad_mod",
+      "sha256": "1688a422b60a955db4f23776f4289f7e5b9ce3e4431131e447e35faf21972047"
+    },
+    {
+      "kind": "footprint",
+      "identifier": "Connector_Molex:Molex_Pico-Clasp_501331-0807_1x08-1MP_P1.00mm_Vertical",
+      "source": "PCB-v1.kicad_pcb/J3",
+      "path": "libs/footprints/Connector_Molex.pretty/Molex_Pico-Clasp_501331-0807_1x08-1MP_P1.00mm_Vertical.kicad_mod",
+      "sha256": "ad6074ccc3e62a81077ca15178cf03833b17f4f484b47fe82371849dfffb1187"
+    },
+    {
+      "kind": "footprint",
+      "identifier": "Connector_Hirose:TE_1-1734839-2_1x12-1MP_P0.5mm_Horizontal_flipped",
+      "source": "PCB-v1.kicad_pcb/U1",
+      "path": "libs/footprints/Connector_Hirose.pretty/TE_1-1734839-2_1x12-1MP_P0.5mm_Horizontal_flipped.kicad_mod",
+      "sha256": "cb5f1dbccb7ec893057f7d690a6c92c32224b3ac0fca8c65399cb9babf6c0ce3"
+    },
+    {
+      "kind": "footprint",
+      "identifier": "TestPoint:TestPoint_Pad_D2.0mm",
+      "source": "PCB-v1.kicad_pcb/GND",
+      "path": "libs/footprints/TestPoint.pretty/TestPoint_Pad_D2.0mm.kicad_mod",
+      "sha256": "2a66bb160cd3b02c993e9969168d837e73014aeb5f12783cf3a9bbdb5c4ba205"
+    },
+    {
+      "kind": "footprint",
+      "identifier": "Package_TO_SOT_SMD:SOT-23",
+      "source": "PCB-v1.kicad_pcb/Q1",
+      "path": "libs/footprints/Package_TO_SOT_SMD.pretty/SOT-23.kicad_mod",
+      "sha256": "7d0c34d92f2aac9f563cdc937a0f250bf4352860be9fad66d27f1e3d5106e650"
+    },
+    {
+      "kind": "footprint",
+      "identifier": "PCM_JLCPCB:R_1206",
+      "source": "PCB-v1.kicad_pcb/R1",
+      "path": "libs/footprints/PCM_JLCPCB.pretty/R_1206.kicad_mod",
+      "sha256": "03b258cc769cfbc466e02f97b707dab323b4aeb035a02cebdf260eaadc47aab8"
+    },
+    {
+      "kind": "model",
+      "original_reference": "${KICAD10_3DMODEL_DIR}/Connector_PinSocket_2.54mm.3dshapes/PinSocket_2x20_P2.54mm_Vertical.step",
+      "source": "Installed KiCad 10.0.7 3dmodels/Connector_PinSocket_2.54mm.3dshapes/PinSocket_2x20_P2.54mm_Vertical.step",
+      "path": "libs/3dmodels/kicad/Connector_PinSocket_2.54mm.3dshapes/PinSocket_2x20_P2.54mm_Vertical.step",
+      "sha256": "964ca9c969824b42d3f7412f7b3692eaecd9c9e99f66ed085d9548475f676d5a",
+      "resolution": "Installed library copy"
+    },
+    {
+      "kind": "model",
+      "original_reference": "${KICAD10_3DMODEL_DIR}/Resistor_SMD.3dshapes/R_1206_3216Metric.step",
+      "source": "Installed KiCad 10.0.7 3dmodels/Resistor_SMD.3dshapes/R_1206_3216Metric.step",
+      "path": "libs/3dmodels/kicad/Resistor_SMD.3dshapes/R_1206_3216Metric.step",
+      "sha256": "f5d1ea5c47935091292bd1c6c698e0df88d3d4bbf92bf66b4c97e49df5be9ebc",
+      "resolution": "Installed library copy"
+    },
+    {
+      "kind": "model",
+      "original_reference": "${KICAD9_3DMODEL_DIR}/Capacitor_SMD.3dshapes/CP_Elec_6.3x7.7.step",
+      "source": "Installed KiCad 10.0.7 3dmodels/Capacitor_SMD.3dshapes/CP_Elec_6.3x7.7.step",
+      "path": "libs/3dmodels/kicad/Capacitor_SMD.3dshapes/CP_Elec_6.3x7.7.step",
+      "sha256": "c2a2efc3a0562b25c21f2b732dd2d6f0c3ff67148e12d40edff0e8fbdf71989b",
+      "resolution": "Current installed library; old environment variable removed"
+    },
+    {
+      "kind": "model",
+      "original_reference": "${KICAD10_3DMODEL_DIR}/Converter_DCDC.3dshapes/Converter_DCDC_RECOM_R-78E-0.5_THT.step",
+      "source": "Installed KiCad 10.0.7 3dmodels/Converter_DCDC.3dshapes/Converter_DCDC_RECOM_R-78E-0.5_THT.step",
+      "path": "libs/3dmodels/kicad/Converter_DCDC.3dshapes/Converter_DCDC_RECOM_R-78E-0.5_THT.step",
+      "sha256": "6ce2185347486b68c044e112844dba9adfd679e43a3f61faaa745c77b3bb7129",
+      "resolution": "Installed library copy"
+    },
+    {
+      "kind": "model",
+      "original_reference": "${KICAD10_3DMODEL_DIR}/LED_SMD.3dshapes/LED_1206_3216Metric.step",
+      "source": "Installed KiCad 10.0.7 3dmodels/LED_SMD.3dshapes/LED_1206_3216Metric.step",
+      "path": "libs/3dmodels/kicad/LED_SMD.3dshapes/LED_1206_3216Metric.step",
+      "sha256": "9de47a5de5d40bcdc5dcc40d5b9d41fc41af90bbd37d25c17d211285e1c63a6e",
+      "resolution": "Installed library copy"
+    },
+    {
+      "kind": "model",
+      "original_reference": "${KICAD8_3RD_PARTY}/3dmodels/com_github_CDFER_JLCPCB-Kicad-Library/JLCPCB.3dshapes/C_1206.step",
+      "source": "Installed KiCad 10 third-party JLCPCB library/3dmodels/com_github_CDFER_JLCPCB-Kicad-Library/JLCPCB.3dshapes/C_1206.step",
+      "path": "libs/3dmodels/jlcpcb/C_1206.step",
+      "sha256": "11e948c72c90e2b6322436b72745f40ff4e8ba0da64fb2a0df943dfa61e89c1a",
+      "resolution": "Current installed library; old environment variable removed"
+    },
+    {
+      "kind": "model",
+      "original_reference": "${KICAD10_3DMODEL_DIR}/Package_TO_SOT_SMD.3dshapes/SOT-23.step",
+      "source": "Installed KiCad 10.0.7 3dmodels/Package_TO_SOT_SMD.3dshapes/SOT-23.step",
+      "path": "libs/3dmodels/kicad/Package_TO_SOT_SMD.3dshapes/SOT-23.step",
+      "sha256": "dd5d1711204e1d8d26cd11490923bd84340820baa69538c385a4300ec2539bc0",
+      "resolution": "Installed library copy"
+    },
+    {
+      "kind": "model",
+      "original_reference": "${KICAD8_3RD_PARTY}/3dmodels/com_github_CDFER_JLCPCB-Kicad-Library/JLCPCB.3dshapes/R_1206.step",
+      "source": "Installed KiCad 10 third-party JLCPCB library/3dmodels/com_github_CDFER_JLCPCB-Kicad-Library/JLCPCB.3dshapes/R_1206.step",
+      "path": "libs/3dmodels/jlcpcb/R_1206.step",
+      "sha256": "f5d1ea5c47935091292bd1c6c698e0df88d3d4bbf92bf66b4c97e49df5be9ebc",
+      "resolution": "Current installed library; old environment variable removed"
+    },
+    {
+      "kind": "model",
+      "original_reference": "${KICAD10_3DMODEL_DIR}/Converter_DCDC.3dshapes/Converter_DCDC_Murata_OKI-78SR_Vertical.step",
+      "source": "Installed KiCad 10.0.7 3dmodels/Converter_DCDC.3dshapes/Converter_DCDC_Murata_OKI-78SR_Vertical.step",
+      "path": "libs/3dmodels/kicad/Converter_DCDC.3dshapes/Converter_DCDC_Murata_OKI-78SR_Vertical.step",
+      "sha256": "4445049a7b608751b604d0729cea6b1c02ab52aa8bbc25305901069277f04bfd",
+      "resolution": "Installed library copy"
+    },
+    {
+      "kind": "footprint",
+      "identifier": "Converter_DCDC:Converter_DCDC_Murata_OKI-78SR_Vertical",
+      "source": "Installed KiCad 10.0.7 footprints/Converter_DCDC.pretty/Converter_DCDC_Murata_OKI-78SR_Vertical.kicad_mod",
+      "source_sha256": "c6a2d6c8965518342946a0fb528853b0eb6450fb681079d11db5f183b270a7bc",
+      "path": "libs/footprints/Converter_DCDC.pretty/Converter_DCDC_Murata_OKI-78SR_Vertical.kicad_mod",
+      "sha256": "9690b01c0af05a54eb82c15d201018c707e5d026ffb440bb5a851ea0b05cd234"
+    },
+    {
+      "kind": "footprint",
+      "identifier": "Hao_personal_encap:HS20HS072RX_TE_1-1734839-2_Flipped_SameSide",
+      "source": "Personal footprint/HS20HS072RX_TE_1-1734839-2_Flipped_SameSide.kicad_mod",
+      "source_sha256": "09a11548d91a605988220fa4ff5ad1dc7126b124cc1b98705ba72aa1f4beb9cc",
+      "path": "libs/footprints/Hao_personal_encap.pretty/HS20HS072RX_TE_1-1734839-2_Flipped_SameSide.kicad_mod",
+      "sha256": "195b597dfcc957a39220d18da849377a7d03f46f3eac0ed277f57f612c5f7ef1"
+    }
+  ]
+}

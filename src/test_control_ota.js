@@ -49,11 +49,11 @@ test('OTA status keeps OpenDLP branding in real and simulated page titles',()=>{
     c.simulation=true;c.location.hash='#projection';c.renderOTA(available);
     assert.equal(c.document.title,'[模拟] OpenDLP v0.1 · 投影');
 });
-test('failed request shows reason and allows retry, simulation labels limitations',async()=>{
+test('failed request shows reason and allows retry without repetitive simulation notes',async()=>{
     const {c,el}=setup();c.renderOTA(available);c.post=async()=>{throw Error('网络设置尚未应用');};
     await c.otaAction(true);assert.equal(el('ota-message').textContent,'网络设置尚未应用');
     assert.equal(c.otaRequestPending,false);c.simulation=true;c.renderOTA(available);
-    assert.match(el('ota-note').textContent,/不访问 GitHub/);
+    assert.equal(el('ota-note').textContent,'');
 });
 test('rollback to the same version still requires refreshing the old operation token',()=>{
     const {c,el}=setup();c.renderOTA({...available,instance:'old'});

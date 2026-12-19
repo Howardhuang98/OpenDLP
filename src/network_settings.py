@@ -3,7 +3,9 @@
 Credentials go through D-Bus, never subprocess arguments. Switch intent is
 applied by the separately installed, fixed-interface hotspot service.
 """
+import ipaddress
 import os
+import re
 import subprocess
 import time
 import uuid
@@ -128,20 +130,57 @@ class SavedWifi:
                 break
         return profiles
 
+    def access_addresses(self, deadline=None):
+        # Read actual device addresses, never saved profiles, gateway addresses
+        # or a hard-coded AP default. Bound each interface independently.
+        deadline = deadline if deadline is not None else time.monotonic() + 4
+        result = dict(simulation=False, interfaces={})
+        for kind, interface in (('wifi', 'wlan0'), ('hotspot', 'ap0')):
+            device = dict(interface=interface, connected=None, connection='未知',
+                          state='未知', addresses=[], error='')
+            try:
+                output = self.command('-t', '-f', 'GENERAL.CONNECTION,GENERAL.STATE,IP4.ADDRESS',
+                                      'device', 'show', interface,
+                                      deadline=min(deadline, time.monotonic() + 2))
+                addresses = []
+                for line in output.splitlines():
+                    row = fields(line)
+                    if len(row) < 2:
+                        continue
+                    value = ':'.join(row[1:])
+                    if row[0] == 'GENERAL.CONNECTION':
+                        device['connection'] = value or '—'
+                    elif row[0] == 'GENERAL.STATE':
+                        device['state'] = value
+                        state = re.match(r'^(\d+)(?:\s|$)', value)
+                        if state:
+                            device['connected'] = int(state[1]) == 100
+                    elif row[0].startswith('IP4.ADDRESS'):
+                        try:
+                            address = ipaddress.IPv4Interface(value).ip
+                        except ValueError:
+                            continue
+                        if not (address.is_unspecified or address.is_loopback or address.is_multicast
+                                or str(address) == '255.255.255.255') and str(address) not in addresses:
+                            addresses.append(str(address))
+                if device['connected'] is True:
+                    device['addresses'] = addresses
+                elif device['connected'] is None:
+                    device['error'] = '接口状态未知，请稍后刷新。'
+            except ValueError:
+                device['error'] = f'无法读取 {interface}：接口可能未创建，或 NetworkManager 查询失败／超时。'
+            result['interfaces'][kind] = device
+        return result
+
     def status(self, deadline=None):
         deadline = deadline if deadline is not None else time.monotonic() + 8
         result = dict(simulation=False, can_connect=False, can_add=self.enabled, profiles=[], current='未知', address='未知',
                       interface='wlan0', state='未知', message='网页联网默认关闭，请完成一次性部署配置。')
+        access = self.access_addresses(deadline=deadline)
+        wifi = access['interfaces']['wifi']
+        result.update(access=access, current=wifi['connection'], state=wifi['state'],
+                      address=', '.join(wifi['addresses']) or '—')
         try:
-            output = self.command('-t', '-f', 'GENERAL.CONNECTION,GENERAL.STATE,IP4.ADDRESS', 'device', 'show', 'wlan0', deadline=deadline)
-            for line in output.splitlines():
-                row = fields(line)
-                if len(row) >= 2 and row[0] == 'GENERAL.CONNECTION':
-                    result['current'] = ':'.join(row[1:])
-                elif len(row) >= 2 and row[0].startswith('IP4.ADDRESS'):
-                    result['address'] = ':'.join(row[1:])
-                elif len(row) >= 2 and row[0] == 'GENERAL.STATE':
-                    result['state'] = ':'.join(row[1:])
             result['profiles'] = self.profiles(deadline=deadline)
             result['can_connect'] = self.enabled
             if self.enabled:

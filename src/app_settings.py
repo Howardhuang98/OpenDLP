@@ -145,7 +145,17 @@ class SimulatedNetwork:
             dict(ssid='DLP Studio', signal=73, security='WPA3', mode='sae', supported=True),
             dict(ssid='Guest', signal=55, security='开放', mode='open', supported=True),
             dict(ssid='Campus Enterprise', signal=42, security='WPA2 802.1X', mode=None, supported=False)],
-            message='仅为示例搜索结果，不扫描本机 Wi-Fi。')
+            message='找到示例网络。')
+
+    def access_addresses(self):
+        p = self.preferences.data
+        wifi = bool(self.current) and p['wifi_enabled']
+        hotspot = p['hotspot_enabled']
+        return dict(simulation=True, interfaces=dict(
+            wifi=dict(interface='wlan0', connected=wifi, connection=self.current or '模拟未连接',
+                      addresses=['192.0.2.20'] if wifi else [], error=''),
+            hotspot=dict(interface='ap0', connected=hotspot, connection='DLP-Control（模拟）',
+                         addresses=['192.0.2.1'] if hotspot else [], error='')))
 
     def status(self):
         p = self.preferences.public()
@@ -153,9 +163,9 @@ class SimulatedNetwork:
                     can_scan=p['wifi_enabled'], can_configure=not p['error'], preferences=p,
                     controller=dict(available=True, applied_revision=p['revision'],
                                     hotspot_active=p['hotspot_enabled'], wifi_active=bool(self.current), error=''),
-                    profiles=copy.deepcopy(self.profiles),
+                    profiles=copy.deepcopy(self.profiles), access=self.access_addresses(),
                     current=self.current or '模拟未连接', address='—', interface='wlan0（模拟）',
-                    message='全部为示例网络，不读取或修改本机 Wi-Fi。')
+                    message='')
 
     def connect(self, payload):
         if not self.preferences.data['wifi_enabled']:
@@ -177,4 +187,4 @@ class SimulatedNetwork:
         self.profiles.append(dict(uuid=identity, name=name))
         self.current = name
         return dict(simulation=True, submitted=True, uuid=identity,
-                    message='模拟添加并连接完成；密码未保存，本机网络未改变。')
+                    message='模拟连接成功。')

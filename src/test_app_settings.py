@@ -75,6 +75,17 @@ class SettingsTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 network.connect(bad)
 
+    def test_simulated_addresses_follow_independent_switches(self):
+        network = SimulatedNetwork()
+        network.connect(dict(uuid='demo-lab', confirm=True))
+        network.configure(dict(kind='hotspot', enabled=False, revision=0, confirm=True))
+        state = network.access_addresses()
+        self.assertTrue(state['simulation'])
+        self.assertEqual(state['interfaces']['hotspot']['addresses'], [])
+        self.assertEqual(state['interfaces']['wifi']['addresses'], ['192.0.2.20'])
+        network.configure(dict(kind='wifi', enabled=False, revision=1, confirm=True))
+        self.assertEqual(network.access_addresses()['interfaces']['wifi']['addresses'], [])
+
 
 class WifiTests(unittest.TestCase):
     identity = '11111111-1111-1111-1111-111111111111'

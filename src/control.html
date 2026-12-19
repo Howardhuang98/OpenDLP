@@ -75,14 +75,20 @@ input,select,button{border:1px solid #424446;border-radius:4px;background:#22242
 .network-switch{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:16px 0;border-bottom:1px solid var(--line)}
 .network-switch label{margin:0;font-size:14px}.network-switch p{margin:4px 0 0}.network-switch input[role=switch]{appearance:none;width:38px;height:22px;padding:0;margin:0;flex-shrink:0;border-radius:20px;background:#343434;border:1px solid #666;cursor:pointer;position:relative}.network-switch input[role=switch]:before{content:'';position:absolute;top:3px;left:3px;width:14px;height:14px;background:#ccc;border-radius:50%}.network-switch input[role=switch]:checked{background:#e0e0de;border-color:#e0e0de}.network-switch input[role=switch]:checked:before{left:19px;background:#252525}.network-switch input[role=switch]:disabled{cursor:default;opacity:.4}
 .network-section{margin-top:22px}.network-section h3{margin-bottom:8px}.network-panel select{max-width:100%;text-overflow:ellipsis}.network-status{overflow-wrap:anywhere}
+.network-addresses{font-size:12px;line-height:1.8;overflow-wrap:anywhere;color:var(--muted)}.network-addresses a,.network-addresses code{display:block;width:fit-content;max-width:100%;font-family:ui-monospace,monospace;font-size:13px;color:#d5dcf3}.network-addresses a{text-underline-offset:3px}.network-switch>div{min-width:0}
 .calibration-wizard{margin-top:18px}.calibration-wizard h3{color:inherit;font-size:16px;margin:6px 0 12px}.wizard-progress{font-size:12px;color:var(--muted);padding-bottom:12px;border-bottom:1px solid var(--line)}.wizard-target{width:100%;aspect-ratio:16/9;display:block;background:#000;object-fit:contain;border:1px solid var(--line);margin:12px 0}.wizard-result{white-space:pre-line;font-variant-numeric:tabular-nums;line-height:1.9}.wizard-nav{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}.wizard-nav button{width:auto}.wizard-nav .wizard-cancel{margin-left:auto}.manual-calibration{margin-top:24px;padding-top:16px;border-top:1px solid var(--line)}.calibration-wizard .warning{margin:12px 0}
+.hint:empty{display:none}.machine-panel{grid-column:1/-1}.machine-stats{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:20px;margin:8px 0 0}.machine-stats dt{color:var(--muted);font-size:12px}.machine-stats dd{margin:8px 0 0;font:17px ui-monospace,monospace}.machine-stats small{display:block;font-size:11px;margin-top:6px;color:var(--muted)}
+.history-panel{border-top:1px solid var(--line);margin-top:28px;padding-top:18px}.history-panel summary{font-size:14px}.history-row{display:grid;grid-template-columns:112px minmax(0,1fr) auto;gap:20px;align-items:center;padding:14px 0;border-bottom:1px solid var(--line)}.history-row img{width:112px;aspect-ratio:16/9;object-fit:contain;background:#000}.history-row p{margin:5px 0;font-size:12px}.history-row button{width:auto}.history-row .small-actions{gap:8px}#history-dialog{max-width:850px}#history-image{display:block;width:100%;max-height:36vh;object-fit:contain;background:#000;margin:12px 0}#history-config{max-height:26vh;overflow:auto;white-space:pre-wrap}.history-footer{display:flex;gap:12px;align-items:center;margin-top:12px}.history-footer button{width:auto}
+@media(min-width:801px){.network-panel{grid-row:3/span 3}}
+@media(max-width:800px){.machine-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.history-row{gap:12px;grid-template-columns:80px minmax(0,1fr) auto}.history-row img{width:80px}}
 </style></head><body>
+<dialog id="history-dialog" aria-labelledby="history-title"><div class="toolbar"><h2 id="history-title">曝光记录</h2><button id="history-close" aria-label="关闭历史详情" title="关闭">×</button></div><p id="history-detail-status" class="hint"></p><img id="history-image" alt="历史曝光图案"><div class="small-actions"><a id="history-image-download" class="download">下载 PNG</a><a id="history-config-download" class="download">下载配置</a></div><details><summary>完整配置</summary><pre id="history-config"></pre></details></dialog>
 <dialog id="panel-confirm" aria-labelledby="confirm-title"><form method="dialog"><h2 id="confirm-title">确认操作</h2><p id="confirm-message"></p><div class="actions"><button value="cancel" autofocus>取消</button><button id="confirm-accept" value="accept">确认继续</button></div></form></dialog>
 <div class="page-bar"><div class="brand"><h1>OpenDLP</h1><small id="version-label">v0.2</small></div><nav class="page-nav" aria-label="主导航"><a id="nav-projection" href="#projection" aria-current="page">投影</a><a id="nav-settings" href="#settings">设置</a></nav><div class="task-controls"><span class="badge" id="state" role="status">连接中</span><button id="global-stop" class="stop" disabled>停止任务</button></div></div>
-<aside id="simulation-notice" class="simulation-notice" hidden title="图片处理与导出为真实结果；曝光、自检与日志仅为模拟，不代表硬件验证通过。">模拟模式 · 未连接硬件，无光输出</aside>
+<aside id="simulation-notice" class="simulation-notice" hidden title="图片处理与导出为真实结果；曝光、自检与日志仅为模拟，不代表硬件验证通过。">模拟模式</aside>
 <p id="global-error" class="error" role="alert" hidden></p>
 <main id="projection-page" aria-label="投影"><div class="workspace"><section class="panel canvas-panel" aria-label="图案预览">
-<div class="toolbar canvas-title"><h2 tabindex="-1" id="projection-heading">画布 <small>2560 × 1440 px</small></h2><span id="preview-state" class="preview-state" role="status">等待预览</span></div>
+<div class="toolbar canvas-title"><h2 tabindex="-1" id="projection-heading">画布 <small id="canvas-size">2560 × 1440 px</small></h2><span id="preview-state" class="preview-state" role="status">等待预览</span></div>
 <div id="preview-feedback" class="warning" role="alert" hidden><strong>无法生成预览</strong><p id="preview-error" class="error"></p><p id="preview-recovery" class="hint"></p></div>
 <div class="drawing-tools" aria-label="图案工具">
 <div class="tool-group" role="group" aria-label="工具选项">
@@ -134,7 +140,7 @@ input,select,button{border:1px solid #424446;border-radius:4px;background:#22242
 <div class="axis axis-y" id="axis-y" aria-label="Y 轴，0 到 1439 像素"></div>
 <div class="preview-wrap stale" id="preview-wrap" tabindex="0" aria-label="图案交互画布：可拖入文件，使用移动、旋转或缩放工具拖动" data-gesture="move"><img id="image" alt="待投影图案" draggable="false"><div id="overlay" class="overlay" hidden></div></div>
 </div>
-<div class="readout"><span id="cursor">坐标：—</span><select id="axis-unit" aria-label="坐标单位"><option value="px">px</option><option value="mm" disabled>mm（需标定）</option></select><label class="check"><input id="show-grid" type="checkbox">参考网格</label><span class="coordinate-end" id="coordinate-end">2559, 1439 ↘</span></div>
+<div class="readout"><span id="cursor">坐标：—</span><output id="axis-unit" aria-label="坐标单位">px</output><label class="check"><input id="show-grid" type="checkbox">参考网格</label><span class="coordinate-end" id="coordinate-end">2559, 1439 px ↘</span></div>
 <p id="image-warning" class="warning" hidden></p>
 <details class="image-details"><summary>图像信息与尺寸标定</summary>
 <a href="#settings" class="settings-shortcut">尺寸标定 →</a>
@@ -145,9 +151,11 @@ input,select,button{border:1px solid #424446;border-radius:4px;background:#22242
 <div class="row"><div><label for="seconds">曝光时间（秒）</label><input id="seconds" type="number" min="0.1" max="120" step="0.1" value="10" required></div><div><label for="pwm">LED PWM（0–1023）</label><input id="pwm" type="number" min="0" max="1023" step="1" value="100" required></div></div>
 <label class="check"><input id="covered" type="checkbox" disabled><span id="covered-label">已核对当前预览与参数，关闭 UV 遮光罩，准备曝光</span></label>
 <div class="actions"><button id="start" class="start" disabled>开始曝光</button><button id="stop" class="stop" disabled>停止任务</button></div><p id="elapsed" class="hint">待机</p><p id="error" class="error" role="alert"></p><details><summary>运行日志</summary><pre id="log"></pre></details></section>
-<section class="panel diagnostic"><details id="diagnostic-details"><summary id="diagnostic-title">设备自检与连接</summary><p id="service" class="hint">服务连接中</p><button id="diagnose">运行自检（不曝光）</button><p class="hint" id="diagnostic-hint">检测启动、通信、复用和待机，结束后关闭投影控制器。SPI 仅检测接口打开；不验证光输出。</p><p id="hardware" class="hint">硬件未检测</p><pre id="checks"></pre></details></section></aside></div></main>
+<section class="panel diagnostic"><details id="diagnostic-details"><summary id="diagnostic-title">设备自检与连接</summary><p id="service" class="hint">服务连接中</p><button id="diagnose">运行自检（不曝光）</button><p class="hint" id="diagnostic-hint">检测启动、通信、复用和待机，结束后关闭投影控制器。SPI 仅检测接口打开；不验证光输出。</p><p id="hardware" class="hint">硬件未检测</p><pre id="checks"></pre></details></section></aside></div>
+<section class="history-panel"><p id="history-save-error" class="error" role="alert"></p><details id="exposure-history"><summary>历史记录</summary><p id="history-message" class="hint" role="status"></p><div id="history-list"></div><div class="history-footer"><button id="history-refresh" title="刷新历史记录" aria-label="刷新历史记录">↻</button><button id="history-more" hidden>加载更多</button><span class="hint">自动保存图案与配置</span></div></details></section></main>
 <main id="settings-page" class="settings-layout" aria-label="设置" hidden>
-<div class="settings-intro"><h2 tabindex="-1" id="settings-heading">设置</h2><p class="hint">切换页面保留草稿，刷新页面会清除未保存的输入。</p><p id="settings-task-note" class="warning" hidden>任务正在运行，暂不能保存设置或修改网络。可使用顶部按钮停止任务。</p></div>
+<div class="settings-intro"><h2 tabindex="-1" id="settings-heading">设置</h2><p id="settings-task-note" class="warning" hidden>任务正在运行，暂不能保存设置或修改网络。可使用顶部按钮停止任务。</p></div>
+<section class="panel machine-panel" aria-labelledby="machine-title"><div class="toolbar"><h2 id="machine-title">机器状态</h2><span id="machine-host" class="hint"></span></div><dl class="machine-stats"><div><dt>CPU</dt><dd id="machine-cpu">—</dd></div><div><dt>内存</dt><dd id="machine-memory">—</dd></div><div><dt>CPU 温度</dt><dd id="machine-temperature">—</dd></div><div><dt>存储</dt><dd id="machine-disk">—</dd></div><div><dt>运行时间</dt><dd id="machine-uptime">—</dd></div></dl><p id="machine-message" class="hint" role="status"></p></section>
 <section class="panel" id="calibration-panel" aria-labelledby="calibration-title"><h2 id="calibration-title">尺寸标定</h2>
 <p id="cal-current" class="hint">正在读取当前标定…</p>
 <p class="hint">按提示投影、测量和复核，自动计算像素与毫米的关系。当前使用人工测量，无需相机。</p>
@@ -205,15 +213,16 @@ input,select,button{border:1px solid #424446;border-radius:4px;background:#22242
 <label for="default-poll">状态刷新间隔（毫秒）</label><input id="default-poll" type="number" min="1000" max="5000" step="100" value="1000" required>
 <div class="checks"><label><input id="default-auto" type="checkbox" checked>默认自动预览</label><label><input id="default-grid" type="checkbox">默认显示参考网格</label></div>
 <div class="actions"><button id="defaults-save">保存默认参数</button><button id="defaults-apply">应用已保存默认值到当前页面</button></div>
-<p class="hint">保存不改变当前曝光参数。应用时撤销曝光确认。曝光时间上限 120 秒、PWM 上限 1023、GPIO、端口及热点参数不在此处修改。</p>
+
 <p id="settings-message" class="hint" role="status"></p>
 </section>
 <section class="panel network-panel" aria-labelledby="network-title"><div class="toolbar"><h2 id="network-title">Wi-Fi 网络</h2><div class="small-actions"><button id="network-refresh" data-icon="refresh" aria-label="刷新网络状态" title="刷新网络状态">刷新</button></div></div>
-<div class="network-switch"><div><label for="hotspot-enabled">自身热点</label><p id="hotspot-status" class="hint" role="status">默认开启 · 状态未读取</p></div><input id="hotspot-enabled" type="checkbox" role="switch" aria-describedby="hotspot-status" checked disabled></div>
-<div class="network-switch"><div><label for="wifi-enabled">连接 Wi-Fi</label><p id="wifi-status" class="hint" role="status">默认开启 · 状态未读取</p></div><input id="wifi-enabled" type="checkbox" role="switch" aria-describedby="wifi-status" checked disabled></div>
-<p id="network-control-note" class="hint network-status" role="status">正在读取设置；开关表示保存的设置，不代表已连接。</p>
+<div class="network-switch"><div><label for="hotspot-enabled">自身热点</label><p id="hotspot-status" class="hint" role="status">默认开启 · 状态未读取</p><div id="hotspot-addresses" class="network-addresses" aria-label="热点 IP 与访问地址" aria-live="polite">正在读取 IP…</div></div><input id="hotspot-enabled" type="checkbox" role="switch" aria-describedby="hotspot-status" checked disabled></div>
+<div class="network-switch"><div><label for="wifi-enabled">连接 Wi-Fi</label><p id="wifi-status" class="hint" role="status">默认开启 · 状态未读取</p><div id="wifi-addresses" class="network-addresses" aria-label="Wi-Fi IP 与访问地址" aria-live="polite">正在读取 IP…</div></div><input id="wifi-enabled" type="checkbox" role="switch" aria-describedby="wifi-status" checked disabled></div>
+<p id="network-address-note" class="hint" role="status"></p>
+<p id="network-control-note" class="hint network-status" role="status">正在读取…</p>
 <div class="small-actions"><button id="network-retry" hidden disabled>重试应用设置</button></div>
-<p id="network-info" class="hint network-status">刷新查看当前连接和 IP；不会自动搜索或连接网络。</p>
+<p id="network-info" class="hint network-status">正在读取…</p>
 <div class="network-section"><h3>默认 Wi-Fi</h3>
 <label for="wifi-profile">已保存网络</label><select id="wifi-profile" disabled><option value="">尚未读取</option></select>
 <p id="wifi-default-hint" class="hint">未指定时，保留树莓派已有的自动连接策略。</p>
@@ -227,14 +236,14 @@ input,select,button{border:1px solid #424446;border-radius:4px;background:#22242
 <div class="row"><div><label for="wifi-ssid">网络名称（SSID）</label><input id="wifi-ssid" maxlength="32" autocomplete="off" placeholder="输入 Wi-Fi 名称" disabled></div><div><label for="wifi-security">安全类型</label><select id="wifi-security" disabled><option value="wpa-psk">WPA2 个人网络</option><option value="sae">WPA3 个人网络</option><option value="open">开放网络（无密码）</option></select></div></div>
 <label for="wifi-password">Wi-Fi 密码</label><input id="wifi-password" type="password" maxlength="64" autocomplete="new-password" placeholder="8–63 位可打印英文字符" disabled>
 <div class="checks"><label><input id="wifi-hidden" type="checkbox" disabled>隐藏 SSID</label><label><input id="wifi-autoconnect" type="checkbox" checked disabled>开机自动连接</label></div>
-<p class="hint">支持个人密码 Wi-Fi；暂不支持需要用户名／证书的校园网和企业认证。密码交给树莓派 NetworkManager 保存，不写入项目设置或日志。</p>
-<label class="check"><input id="wifi-add-confirm" type="checkbox" disabled>确认保存新网络并尝试连接；当前网页可能断线，我已准备恢复入口</label>
+<p class="hint">支持个人 Wi-Fi，暂不支持企业认证。</p>
+<label class="check"><input id="wifi-add-confirm" type="checkbox" disabled>确认连接，网页可能断线</label>
 <button id="wifi-add" disabled>添加并连接</button><p id="wifi-add-message" class="hint" role="status"></p></div>
-<p class="hint">热点与 Wi-Fi 可同时开启。关闭两者可能失去无线访问；请准备有线网络或本地终端。运行曝光或自检时禁止修改网络。</p>
+
 <p id="network-message" class="hint" role="status"></p></section>
 <section class="panel" aria-labelledby="ota-title"><div class="toolbar"><h2 id="ota-title">软件更新</h2><span id="ota-version" class="hint">正在读取版本…</span></div>
 <p class="hint">来源：Howardhuang98 / OpenDLP · GitHub 正式发布</p>
-<p id="ota-status" class="hint" role="status" aria-live="polite">点击检查更新，不会自动安装。</p>
+<p id="ota-status" class="hint" role="status" aria-live="polite">尚未检查更新</p>
 <p id="ota-note" class="hint">保留标定和网络设置。安装时暂停使用、短暂断线，请勿断电。</p>
 <div class="actions"><button id="ota-check" disabled>检查更新</button><button id="ota-install" disabled>安装更新</button><button id="ota-reload" hidden>刷新页面</button></div>
 <p id="ota-message" class="warning" role="alert"></p>
@@ -280,6 +289,7 @@ let busy=false,connected=false,submitting=false,previewURL=null,revision=0,previ
 let otaState=null,otaInitialVersion=null,otaInitialInstance=null,otaRefreshNeeded=false,otaRequestPending=false;
 let rendering=false,queued=false,previewTimer=null,polling=false,fileCache=null,filePromise=null,statusEpoch=0;
 let savedSettings=null,settingsPending=false,networkState=null,pollTimer=null;
+let networkAddressPending=false,lastNetworkAddressRead=0,networkAddressEpoch=0;
 let calibrationWizard=null;
 const calibrationInputs=['cw-name','cw-plane','cw-date','cw-tolerance','cw-seconds','cw-pwm','cw-safe','cw-x-mm','cw-y-mm','cw-measured','cw-vx-mm','cw-vy-mm','cw-verified'];
 let importedFile=null,gesture=null,gestureMode='move';
@@ -490,20 +500,22 @@ el('global-stop').onclick=()=>el('stop').click();
 el('stop').onclick=()=>run(async()=>{statusEpoch++;const response=await post('/api/stop',{});busy=(await response.json()).active;await poll();buttons();});
 async function poll(){
     if(polling)return;polling=true;const epoch=statusEpoch;
-    try{const response=await fetch('/api/status');if(!response.ok)throw Error('服务状态请求失败');const s=await response.json();if(epoch!==statusEpoch)return;if(Boolean(s.simulation)!==simulation)throw Error('服务模式不匹配，请刷新');connected=true;busy=s.active;el('state').textContent=s.phase;el('service').textContent=simulation?'本机模拟服务在线 · 无硬件连接':'服务在线（不等于硬件就绪）';const h=s.hardware;
-        if(simulation){el('hardware').textContent=s.active?'模拟任务进行中 · 未访问硬件':h?'模拟自检通过 · 不代表真实硬件通过':'未连接硬件';el('elapsed').textContent=s.active?(s.task_kind==='diagnostic'?`模拟自检已运行 ${s.elapsed} 秒`:`模拟任务 ${s.elapsed} 秒 · 设定曝光 ${s.seconds} 秒`+(s.phase==='模拟曝光中'?` · 剩余 ${s.remaining} 秒`:'')):s.phase+' · 无实际光输出';}
-        else{el('hardware').textContent=s.active?(s.task_kind==='diagnostic'?'硬件自检中…':'曝光任务进行中'):h?((h.ok?'最近自检通过（非实时就绪）':'硬件自检失败')+(h.checked_at?' · '+new Date(h.checked_at).toLocaleString():'')):'硬件未检测';el('elapsed').textContent=s.active?(s.task_kind==='diagnostic'?`自检已运行 ${s.elapsed} 秒`:`任务已运行 ${s.elapsed} 秒 · 设定曝光 ${s.seconds} 秒（耗时含初始化）`):s.phase+' · 软件状态不等于独立关光确认';}
-        el('checks').textContent=h?[h.startup_seconds!=null?'启动耗时：'+h.startup_seconds+' 秒':'',...Object.entries(h.checks||{}).map(([key,value])=>key+'：'+value),h.error||''].filter(Boolean).join('\n'):'';el('log').textContent=s.log;
+    try{const response=await fetch('/api/status');if(!response.ok)throw Error('服务状态请求失败');const s=await response.json();if(epoch!==statusEpoch)return;if(Boolean(s.simulation)!==simulation)throw Error('服务模式不匹配，请刷新');connected=true;busy=s.active;el('state').textContent=s.phase;el('service').textContent=simulation?'模拟服务在线':'服务在线';const h=s.hardware;
+        if(simulation){el('hardware').textContent=s.active?'模拟任务进行中':h?'模拟自检通过':'未连接硬件';el('elapsed').textContent=s.active?(s.task_kind==='diagnostic'?`模拟自检已运行 ${s.elapsed} 秒`:`模拟任务 ${s.elapsed} 秒 · 设定曝光 ${s.seconds} 秒`+(s.phase==='模拟曝光中'?` · 剩余 ${s.remaining} 秒`:'')):s.phase;}
+        else{el('hardware').textContent=s.active?(s.task_kind==='diagnostic'?'硬件自检中…':'曝光任务进行中'):h?((h.ok?'最近自检通过（非实时就绪）':'硬件自检失败')+(h.checked_at?' · '+new Date(h.checked_at).toLocaleString():'')):'硬件未检测';el('elapsed').textContent=s.active?(s.task_kind==='diagnostic'?`自检已运行 ${s.elapsed} 秒`:`任务已运行 ${s.elapsed} 秒 · 设定曝光 ${s.seconds} 秒（耗时含初始化）`):s.phase;}
+        el('checks').textContent=h?[h.startup_seconds!=null?'启动耗时：'+h.startup_seconds+' 秒':'',...Object.entries(h.checks||{}).map(([key,value])=>key+'：'+value),h.error||''].filter(Boolean).join('\n'):'';el('log').textContent=s.log;el('history-save-error').textContent=s.history_error||'';
         if(typeof renderOTA==='function'&&s.ota)renderOTA(s.ota);
     }catch(error){connected=false;el('state').textContent='连接中断';el('service').textContent=error.message||'服务离线';el('hardware').textContent=simulation?'模拟连接中断 · 未连接硬件':'连接中断，硬件状态未知';}
-    finally{polling=false;if(gesture&&(busy||submitting||settingsPending||!connected))finishGesture(true);buttons();}
+    finally{polling=false;if(gesture&&(busy||submitting||settingsPending||!connected))finishGesture(true);buttons();refreshNetworkAddresses();refreshMachine();refreshHistory();}
 }
 function drawCoordinateAxes(){
-    const c=savedSettings?.calibration,mm=el('axis-unit').value==='mm'&&c,unit=mm?'mm':'px';
+    const c=savedSettings?.calibration,mm=Boolean(c),unit=mm?'mm':'px';
+    el('axis-unit').value=unit;
+    el('canvas-size').textContent=mm?`${(2560*c.sx).toFixed(3)} × ${(1440*c.sy).toFixed(3)} mm`:'2560 × 1440 px';
     el('axis-x').replaceChildren();el('axis-y').replaceChildren();
     const title=document.createElement('span');title.className='axis-title';title.textContent=`X (${unit}) →`;el('axis-x').append(title);
     el('axis-y-title').textContent=`Y (${unit}) ↓`;
-    el('coordinate-end').textContent=mm?`${(2559*c.sx).toFixed(2)}, ${(1439*c.sy).toFixed(2)} mm ↘`:'2559, 1439 ↘';
+    el('coordinate-end').textContent=mm?`${(2559*c.sx).toFixed(2)}, ${(1439*c.sy).toFixed(2)} mm ↘`:'2559, 1439 px ↘';
     el('axis-x').setAttribute('aria-label',`X 轴（${unit}）`);el('axis-y').setAttribute('aria-label',`Y 轴（${unit}）`);
     for(const [id,total,values,direction] of [
         ['axis-x',2560,[0,640,1280,1920,2559],'left'],
@@ -519,8 +531,6 @@ function drawCoordinateAxes(){
 function updatePhysicalSize(){const c=savedSettings?.calibration;el('physical-size').textContent=c&&previewMeta?(fresh()?`按当前标定估算：全画布 ${(2560*c.sx).toFixed(3)} × ${(1440*c.sy).toFixed(3)} mm；变换包围框 ${(previewMeta.transformed_size[0]*c.sx).toFixed(3)} × ${(previewMeta.transformed_size[1]*c.sy).toFixed(3)} mm（含黑边，非实际亮区尺寸）`:'图案已修改，更新预览后显示物理尺寸。'):'';}
 function showCalibration(){
     const c=savedSettings?.calibration;
-    el('axis-unit').querySelector('[value="mm"]').disabled=!c;
-    if(!c)el('axis-unit').value='px';
     el('calibration-summary').textContent=c?`${simulation?'模拟环境保存 · ':''}${c.name} · ${c.date} · X ${(c.sx*1000).toFixed(3)} μm/px / Y ${(c.sy*1000).toFixed(3)} μm/px · ${c.plane}`:'未标定 · 仅显示像素，毫米读数不可用';
     el('cal-current').textContent=el('calibration-summary').textContent+(c?(c.verification_report?` · ${simulation?'演练复核':'人工复核'}：X ${c.verification_report.error_x_percent.toFixed(2)}% / Y ${c.verification_report.error_y_percent.toFixed(2)}%`:' · 高级手动输入，未经过向导复核'):'');
     el('cal-begin').textContent=c?'重新手动标定':'开始手动标定';
@@ -534,7 +544,7 @@ function fillSettings(){
     showSettingsStorage();
     showCalibration();
 }
-function showSettingsStorage(){el('settings-storage').textContent=savedSettings.error||(savedSettings.storage==='memory'?'测试设置仅存于当前进程内存。':simulation?'模拟设置独立保存，不会同步为实机标定。':'设置保存在树莓派 control_data/settings.json。')+` 设置修订 ${savedSettings.revision}。`;}
+function showSettingsStorage(){el('settings-storage').textContent=savedSettings.error||`修订 ${savedSettings.revision}`;}
 async function loadSettings(){const response=await fetch('/api/settings');if(!response.ok)throw Error('无法读取设置');savedSettings=await response.json();fillSettings();}
 async function panelAction(messageId,action){
     if(settingsPending||busy||submitting||(typeof otaLocked==='function'&&otaLocked()))return;
@@ -589,19 +599,60 @@ el('defaults-save').onclick=()=>panelAction('settings-message',async()=>{
 el('defaults-apply').onclick=()=>panelAction('settings-message',async()=>{applyDefaults();el('settings-message').textContent='已应用保存值，曝光确认已撤销。';});
 function wifiTransportWarning(data){
     if(simulation||data?.credential_transport===true)return '';
-    return '当前使用 HTTP，Wi-Fi 密码将以未加密方式传输，可能被截获或篡改。仅在可信、受控网络中使用，不要开放到公网。';
+    return 'HTTP 未加密，密码可能被截获；仅在可信网络使用。';
+}
+// Address refresh is read-only and never rebuilds network forms or confirmations.
+function showNetworkAddresses(access){
+    for(const [kind,iface] of [['hotspot','ap0'],['wifi','wlan0']]){
+        const box=el(kind+'-addresses'),device=access?.interfaces?.[kind];box.replaceChildren();
+        const addresses=Array.isArray(device?.addresses)?device.addresses.filter(ip=>typeof ip==='string'&&/^(?:\d{1,3}\.){3}\d{1,3}$/.test(ip)&&ip.split('.').every(n=>Number(n)<=255)):[];
+        const info=document.createElement('span');
+        info.textContent=`${iface} · `+(!device||device.connected==null?'IP 未知':!device.connected?(kind==='hotspot'?'热点未启动':'Wi-Fi 未连接'):!addresses.length?'等待分配 IPv4 地址':`${kind==='wifi'?(device.connection||'Wi-Fi'):'热点'} · ${access.simulation?'演示 IP':'IP'}`);
+        if(device?.error)info.textContent+=' · '+device.error;
+        box.append(info);
+        if(device?.connected===true)for(const ip of addresses){
+            const entry=document.createElement(access.simulation?'code':'a');
+            entry.textContent=`http://${ip}/`+(access.simulation?'（演示，不可访问）':location.hostname===ip?' · 当前入口':'');
+            if(!access.simulation){entry.href=`http://${ip}/`;entry.target='_blank';entry.rel='noopener noreferrer';entry.setAttribute('aria-label',`${kind==='hotspot'?'热点':'Wi-Fi'}访问地址 http://${ip}/，在新标签页打开`);}
+            box.append(entry);
+        }
+    }
+    el('network-address-note').textContent=access?.simulation?'演示 IP':access?'':'正在读取 IP…';
+}
+function clearNetworkAddresses(message){
+    networkAddressEpoch++;lastNetworkAddressRead=0;showNetworkAddresses(null);
+    el('network-address-note').textContent=message;
+}
+async function refreshNetworkAddresses(){
+    if(!connected){clearNetworkAddresses('连接中断 · IP 未知');return;}
+    if(location.hash!=='#settings'||document.hidden||!networkState||networkAddressPending)return;
+    if(busy||submitting||settingsPending||Boolean(gesture)||otaLocked()){
+        el('network-address-note').textContent='任务进行中 · 地址暂停刷新';return;
+    }
+    if(Date.now()-lastNetworkAddressRead<15000)return;
+    networkAddressPending=true;lastNetworkAddressRead=Date.now();const epoch=++networkAddressEpoch;
+    const abort=new AbortController(),timeout=setTimeout(()=>abort.abort(),6000);
+    try{
+        const response=await fetch('/api/network/addresses',{headers:{'X-Control-Token':token},signal:abort.signal});
+        const data=await response.json();if(!response.ok)throw Error(data.error||'地址查询失败');
+        if(Boolean(data.simulation)!==simulation)throw Error('服务模式变化，请刷新页面');
+        if(epoch===networkAddressEpoch&&connected&&!busy&&!submitting&&!settingsPending&&!otaLocked())showNetworkAddresses(data);
+    }catch(error){
+        if(epoch===networkAddressEpoch){showNetworkAddresses(null);el('network-address-note').textContent=error.name==='AbortError'?'地址查询超时':`地址查询失败 · ${error.message}`;}
+    }finally{clearTimeout(timeout);networkAddressPending=false;}
 }
 function showNetwork(data){
-    networkState=data;el('network-info').textContent=`${data.simulation?'模拟网络 · ':''}${data.interface} · ${data.current} · ${data.state||''} · IP ${data.address}。${data.message}`;
+    networkState=data;networkAddressEpoch++;lastNetworkAddressRead=Date.now();showNetworkAddresses(data.access);
+    el('network-info').textContent=simulation?'':data.message||'';
     const p=data.preferences,c=data.controller,pending=p&&c?.available&&c.applied_revision!==p.revision;
     for(const [kind,key] of [['hotspot','hotspot_active'],['wifi','wifi_active']]){
         el(kind+'-enabled').checked=p?.[kind+'_enabled']??true;
         const actual=!c?.available||c[key]==null?'状态未知':c[key]?(kind==='hotspot'?'正在广播':'已连接'):(kind==='hotspot'?'未广播':'未连接');
         el(kind+'-status').textContent=`${p?(p[kind+'_enabled']?'已设为开启':'已设为关闭'):'默认开启'} · ${actual}${pending?' · 等待应用':''}`;
     }
-    el('network-control-note').textContent=p?.error||c?.error||(!c?.available?'网络开关服务未就绪，请更新并启动 dlp-hotspot.service。':!data.can_configure?'网页网络控制未启用，请完成一次性部署。':pending?'设置已保存，等待服务应用（通常约 10 秒）；请稍后刷新。':simulation?'模拟开关与网络，重启模拟服务后重置；不会修改本机网络。':'开关和默认网络已保存；重启后恢复设置。');
+    el('network-control-note').textContent=p?.error||c?.error||(!c?.available?'网络开关服务未就绪，请更新并启动 dlp-hotspot.service。':!data.can_configure?'网页网络控制未启用，请完成一次性部署。':pending?'正在应用设置…':'');
     el('network-retry').hidden=!c?.available||!c.error||!data.can_configure;
-    el('wifi-add-hint').textContent=simulation?'本机模拟：请只填测试密码。新增网络仅保存在模拟服务内存，不修改电脑 Wi-Fi，不保存密码。':data.can_add?'搜索后选择网络，或手动输入。添加后可在上方设为默认。':p?.wifi_enabled===false?'请先打开“连接 Wi-Fi”。':pending?'等待网络设置应用完成后，刷新再添加。':data.message;
+    el('wifi-add-hint').textContent=data.can_add?'':p?.wifi_enabled===false?'请先打开“连接 Wi-Fi”。':pending?'等待网络设置应用完成后，刷新再添加。':data.message;
     const warning=data.can_add?wifiTransportWarning(data):'';
     el('wifi-transport-warning').textContent=warning;el('wifi-transport-warning').hidden=!warning;
     const selected=el('wifi-profile').value,profiles=data.profiles||[];
@@ -612,7 +663,7 @@ function showNetwork(data){
     el('wifi-default-hint').textContent=preferred?`默认：${preferred.name}。开启 Wi-Fi 或重启时优先尝试；不可用时可能由系统连接其他已保存网络。`:p?.default_uuid?'默认网络配置已丢失或未读到，请重新选择。':'未指定默认网络，沿用树莓派已有自动连接策略。';
     el('wifi-confirm').checked=false;el('wifi-add-confirm').checked=false;buttons();
 }
-function unknownNetwork(){networkState=null;el('wifi-password').value='';el('hotspot-status').textContent='状态未知 · 请刷新';el('wifi-status').textContent='状态未知 · 请刷新';el('network-control-note').textContent='无法确认最新状态。若网页断线，请通过热点、新 IP 或本地终端检查。';buttons();}
+function unknownNetwork(){networkState=null;clearNetworkAddresses('网络查询失败 · IP 状态未知，请刷新。');el('wifi-password').value='';el('hotspot-status').textContent='状态未知 · 请刷新';el('wifi-status').textContent='状态未知 · 请刷新';el('network-control-note').textContent='无法确认最新状态。若网页断线，请通过热点、新 IP 或本地终端检查。';buttons();}
 async function readNetwork(){try{const response=await fetch('/api/network',{headers:{'X-Control-Token':token}});const data=await response.json();if(!response.ok)throw Error(data.error);showNetwork(data);el('network-message').textContent='网络状态已更新。';}catch(error){unknownNetwork();throw error;}}
 el('network-refresh').onclick=()=>panelAction('network-message',readNetwork);
 async function configureNetwork(kind,value){
@@ -655,7 +706,7 @@ el('wifi-connect').onclick=async()=>{
     if(!el('wifi-confirm').checked||!networkState?.can_connect)return;
     const name=el('wifi-profile').selectedOptions[0]?.textContent;
     if(!await askConfirmation(`${simulation?'仅模拟切换，不修改本机网络。':'将切换树莓派 wlan0，可能立即断线且没有自动回退。'}\n连接：${name}？`))return;
-    panelAction('network-message',async()=>{const identity=el('wifi-profile').value;el('wifi-confirm').checked=false;try{const response=await post('/api/network/connect',{uuid:identity,confirm:true});showNetwork(await response.json());el('network-message').textContent=simulation?'模拟连接成功；本机 Wi-Fi 未改变。':'连接请求完成，请核对新 IP。';}catch(error){unknownNetwork();throw Error(error.message+' 如连接已断开，请检查树莓派 IP 或通过 SSH／本地终端恢复；不会自动重试。');}});
+    panelAction('network-message',async()=>{const identity=el('wifi-profile').value;el('wifi-confirm').checked=false;try{const response=await post('/api/network/connect',{uuid:identity,confirm:true});showNetwork(await response.json());el('network-message').textContent=simulation?'模拟连接成功。':'连接请求完成，请核对新 IP。';}catch(error){unknownNetwork();throw Error(error.message+' 如连接已断开，请检查树莓派 IP 或通过 SSH／本地终端恢复；不会自动重试。');}});
 };
 // Manual calibration wizard. Separate previews never replace the editor image.
 function manualCalibrationReport(x,y,vx,vy,tolerance){
@@ -815,7 +866,7 @@ function renderOTA(state){
     document.title=(simulation?'[模拟] ':'')+`OpenDLP ${state.current} · ${location.hash==='#settings'?'设置':'投影'}`;
     el('ota-status').textContent=state.message;
     el('ota-notes').textContent=state.notes||'暂无版本说明';
-    el('ota-note').textContent=simulation?'仅演示流程：不访问 GitHub、不下载文件、不重启服务。':!state.enabled?'首次通过 SSH 部署并启用 DLP_ALLOW_OTA=1 后可安装更新。':'保留标定和网络设置。安装时暂停使用、短暂断线，请勿断电。';
+    el('ota-note').textContent=simulation?'':!state.enabled?'首次通过 SSH 部署并启用 DLP_ALLOW_OTA=1 后可安装更新。':'保留标定和网络设置。安装时暂停使用、短暂断线，请勿断电。';
     if(state.busy){el('covered').checked=false;el('state').textContent='更新维护中';}
     if(otaRefreshNeeded)el('ota-message').textContent='网页服务已重启或版本已变化，请先保存需要的草稿，再刷新页面获取新界面和操作令牌。';
     syncOTAButtons();
@@ -835,6 +886,95 @@ el('ota-check').onclick=()=>otaAction(false);
 el('ota-install').onclick=()=>otaAction(true);
 el('ota-reload').onclick=async()=>{if(await askConfirmation('刷新会丢失未保存的图案和设置草稿，确认刷新？'))location.reload();};
 // End OTA controls.
+// Machine status and exposure archive. Read-only refresh never touches editor drafts.
+let machinePending=false,machineRead=0,historyPending=false,historyRead=0,historyNext=null,historyPaged=false;
+let historySignature='',historyThumbs=[],historyDetailURLs=[],historyDetailEpoch=0;
+const historyStates={running:'进行中',completed:'已完成',stopped:'已停止',failed:'失败',interrupted:'结果未知'};
+async function readResource(path,blob=false){
+    const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),15000);
+    try{const response=await fetch(path,{headers:{'X-Control-Token':token},signal:abort.signal});if(!response.ok){const result=await response.json();throw Error(result.error||'读取失败');}return blob?await response.blob():await response.json();}
+    finally{clearTimeout(timer);}
+}
+function metricSize(value){return value>=1073741824?`${(value/1073741824).toFixed(1)} GB`:`${Math.round(value/1048576)} MB`;}
+function renderMachine(data){
+    const percent=(used,total)=>Number.isFinite(used)&&Number.isFinite(total)&&total>0?`${Math.round(100*used/total)}%`:'—';
+    el('machine-cpu').textContent=Number.isFinite(data?.cpu_percent)?`${data.cpu_percent}%`:'—';
+    for(const [id,prefix] of [['machine-memory','memory'],['machine-disk','disk']]){
+        const used=data?.[prefix+'_used'],total=data?.[prefix+'_total'];el(id).textContent=percent(used,total);
+        if(Number.isFinite(used)&&Number.isFinite(total)){const size=document.createElement('small');size.textContent=`${metricSize(used)} / ${metricSize(total)}`;el(id).append(size);}
+    }
+    el('machine-temperature').textContent=Number.isFinite(data?.temperature_c)?`${data.temperature_c.toFixed(1)} °C`:'—';
+    const uptime=data?.uptime_seconds;
+    el('machine-uptime').textContent=Number.isFinite(uptime)?`${Math.floor(uptime/86400)}天 ${Math.floor(uptime%86400/3600)}时 ${Math.floor(uptime%3600/60)}分`:'—';
+    el('machine-host').textContent=data?.host||'';
+}
+async function refreshMachine(force=false){
+    if(!connected){renderMachine(null);el('machine-message').textContent='连接中断';return;}
+    if(location.hash!=='#settings'||document.hidden||machinePending||(!force&&Date.now()-machineRead<5000))return;
+    machinePending=true;machineRead=Date.now();
+    try{const data=await readResource('/api/machine');if(!connected)return;renderMachine(data);el('machine-message').textContent='';}
+    catch(error){renderMachine(null);el('machine-message').textContent=error.name==='AbortError'?'机器状态读取超时':error.message;}
+    finally{machinePending=false;}
+}
+function releaseHistoryImages(){for(const url of historyThumbs)URL.revokeObjectURL(url);historyThumbs=[];}
+async function openHistory(identity){
+    const epoch=++historyDetailEpoch;
+    try{
+        const [record,png]=await Promise.all([readResource('/api/history/'+identity),readResource('/api/history/'+identity+'/image',true)]);
+        if(epoch!==historyDetailEpoch)return;
+        for(const url of historyDetailURLs)URL.revokeObjectURL(url);
+        const imageURL=URL.createObjectURL(png),configURL=URL.createObjectURL(new Blob([JSON.stringify(record,null,2)],{type:'application/json'}));historyDetailURLs=[imageURL,configURL];
+        el('history-title').textContent=new Date(record.created).toLocaleString();
+        el('history-detail-status').textContent=`${record.simulation?'模拟 · ':''}${historyStates[record.state]||record.state} · ${record.config.seconds} 秒 · PWM ${record.config.pwm}${record.error?' · '+record.error:''}`;
+        el('history-image').src=imageURL;el('history-config').textContent=JSON.stringify(record.config,null,2);
+        el('history-image-download').href=imageURL;el('history-image-download').download=`OpenDLP-${identity}.png`;
+        el('history-config-download').href=configURL;el('history-config-download').download=`OpenDLP-${identity}.json`;
+        if(!el('history-dialog').open)el('history-dialog').showModal();
+    }catch(error){el('history-message').textContent=error.message;}
+}
+async function deleteHistory(identity,button){
+    if(otaLocked())return;
+    if(!await askConfirmation('删除这次曝光的图片和配置？删除后不可恢复。'))return;
+    button.disabled=true;
+    try{await post('/api/history/delete',{id:identity,confirm:true});historySignature='';historyRead=0;await refreshHistory(true);}
+    catch(error){el('history-message').textContent=error.message;}
+    finally{button.disabled=false;}
+}
+async function refreshHistory(force=false,more=false){
+    if(!connected||document.hidden||location.hash==='#settings'||!el('exposure-history').open||historyPending)return;
+    if(!force&&(historyPaged||Date.now()-historyRead<5000))return;
+    historyPending=true;historyRead=Date.now();el('history-refresh').disabled=true;el('history-more').disabled=true;
+    try{
+        const data=await readResource('/api/history'+(more&&historyNext?'?before='+historyNext:''));
+        const signature=JSON.stringify(data);
+        el('history-message').textContent=data.records.length||more?'':'暂无曝光记录';
+        if(!more&&signature===historySignature)return;
+        if(!more){releaseHistoryImages();el('history-list').replaceChildren();historyPaged=false;historySignature=signature;}
+        else historyPaged=true;
+        historyNext=data.next;el('history-more').hidden=!historyNext;
+        await Promise.all(data.records.map(async record=>{
+            const row=document.createElement('div');row.className='history-row';
+            const thumbnail=document.createElement('img');thumbnail.alt='曝光图案';
+            const info=document.createElement('div'),date=document.createElement('p'),details=document.createElement('p');
+            date.textContent=new Date(record.created).toLocaleString();details.className='hint';
+            details.textContent=`${record.simulation?'模拟 · ':''}${historyStates[record.state]||record.state} · ${record.seconds} 秒 · PWM ${record.pwm}`;info.append(date,details);
+            const actions=document.createElement('div');actions.className='small-actions';
+            const view=document.createElement('button');view.textContent='查看';view.onclick=()=>openHistory(record.id);
+            const remove=document.createElement('button');remove.textContent='×';remove.title='删除记录';remove.setAttribute('aria-label','删除 '+new Date(record.created).toLocaleString()+' 的记录');remove.disabled=record.state==='running'||otaLocked();remove.onclick=()=>deleteHistory(record.id,remove);
+            actions.append(view,remove);row.append(thumbnail,info,actions);el('history-list').append(row);
+            try{const png=await readResource('/api/history/'+record.id+'/thumbnail',true);const url=URL.createObjectURL(png);historyThumbs.push(url);thumbnail.src=url;}
+            catch(error){thumbnail.alt='缩略图读取失败';}
+        }));
+    }catch(error){el('history-message').textContent=error.name==='AbortError'?'历史记录读取超时':error.message;}
+    finally{historyPending=false;el('history-refresh').disabled=false;el('history-more').disabled=false;}
+}
+el('history-close').onclick=()=>el('history-dialog').close();
+el('history-dialog').addEventListener('close',()=>{historyDetailEpoch++;for(const url of historyDetailURLs)URL.revokeObjectURL(url);historyDetailURLs=[];el('history-image').removeAttribute('src');});
+el('exposure-history').addEventListener('toggle',()=>{if(el('exposure-history').open)refreshHistory(true);});
+el('history-refresh').onclick=()=>{historySignature='';refreshHistory(true);};
+el('history-more').onclick=()=>refreshHistory(true,true);
+window.addEventListener('hashchange',()=>{refreshMachine(true);refreshHistory(true);});
+// End machine and history controls.
 async function initialize(){drawCoordinateAxes();sourceVisibility();settingsPending=true;buttons();try{await loadSettings();applyDefaults();}catch(error){el('settings-storage').textContent=error.message;pollTimer=setInterval(poll,1000);}finally{settingsPending=false;}preview();await poll();if(location.hash==='#settings')await panelAction('network-message',readNetwork);}
 initialize();
 </script></body></html>

@@ -46,6 +46,8 @@ class DiagnosticTests(unittest.TestCase):
         self.thread.join()
         if self.web.logfile:
             self.web.logfile.close()
+        if self.web.history:
+            self.web.history.close()
         self.spawn.stop()
         self.folder.cleanup()
 
@@ -73,6 +75,99 @@ class DiagnosticTests(unittest.TestCase):
         job = json.loads((self.web.DATA/'job.json').read_text())
         self.assertEqual(job['image_meta'], meta)
         self.popen.assert_called_once()
+
+    def test_exposure_history_states_deletion_and_auth(self):
+        for path in ('/api/machine', '/api/history'):
+            with self.assertRaises(urllib.error.HTTPError) as error:
+                self.request(path, token=False)
+            self.assertEqual(error.exception.code, 403)
+        self.request('/api/start', dict(source='test', seconds=2, pwm=15))
+        record = self.request('/api/history')['records'][0]
+        identity = record['id']
+        self.assertEqual(record['state'], 'running')
+        self.assertEqual(self.request('/api/history/'+identity+'/image'), (self.web.DATA/'pattern.png').read_bytes())
+        with self.assertRaises(urllib.error.HTTPError) as error:
+            self.request('/api/history/delete', dict(id=identity, confirm=True))
+        self.assertEqual(error.exception.code, 409)
+        self.worker.poll.return_value = 0
+        self.assertEqual(self.request('/api/history/'+identity)['state'], 'completed')
+        self.assertEqual(self.request('/api/history/'+identity)['config']['pwm'], 15)
+        with self.assertRaises(urllib.error.HTTPError) as error:
+            self.request('/api/history/delete', dict(id=identity, confirm=True), token=False)
+        self.assertEqual(error.exception.code, 403)
+        self.request('/api/history/delete', dict(id=identity, confirm=True))
+        self.assertEqual(self.request('/api/history')['records'], [])
+
+    def test_failed_worker_and_spawn_failure_are_recorded(self):
+        self.request('/api/start', dict(source='test'))
+        self.worker.poll.return_value = 2
+        self.assertEqual(self.request('/api/history')['records'][0]['state'], 'failed')
+        self.popen.side_effect = OSError('worker missing')
+        with self.assertRaises(urllib.error.HTTPError):
+            self.request('/api/start', dict(source='test'))
+        records = self.request('/api/history')['records']
+        self.assertEqual(len(records), 2)
+        self.assertEqual(records[0]['state'], 'failed')
+
+    def test_archive_failure_prevents_hardware_start(self):
+        with patch.object(self.web.ExposureHistory, 'begin', side_effect=self.web.StorageError('disk full')):
+            with self.assertRaises(urllib.error.HTTPError) as error:
+                self.request('/api/start', dict(source='test'))
+        self.assertEqual(error.exception.code, 400)
+        self.popen.assert_not_called()
+
+    def test_worker_completion_is_saved_without_browser_polling(self):
+        worker_done, recorded = threading.Event(), threading.Event()
+        self.worker.wait.side_effect = lambda: worker_done.wait(3)
+        self.request('/api/start', dict(source='test'))
+        history = self.web.history
+        identity = history.active_id
+        original_finish = history.finish
+        def finish(*args, **kwargs):
+            original_finish(*args, **kwargs)
+            recorded.set()
+        with patch.object(history, 'finish', side_effect=finish):
+            self.worker.poll.return_value = 0
+            worker_done.set()
+            self.assertTrue(recorded.wait(2))
+        self.assertEqual(history.get(identity)['state'], 'completed')
+
+    def test_history_failure_does_not_block_stop_or_status(self):
+        self.request('/api/start', dict(source='test'))
+        self.worker.poll.return_value = 0
+        with patch.object(self.web.history, 'finish', side_effect=self.web.StorageError('disk full')):
+            result = self.request('/api/stop', {})
+            self.assertFalse(result['active'])
+            self.assertIn('disk full', result['history_error'])
+            with self.assertRaises(urllib.error.HTTPError) as error:
+                self.request('/api/diagnose', {})
+            self.assertEqual(error.exception.code, 409)
+            self.assertEqual(self.popen.call_count, 1)
+        self.assertEqual(self.request('/api/history')['records'][0]['state'], 'completed')
+
+    def test_network_addresses_read_only_without_opt_in_and_with_task_guards(self):
+        path = '/api/network/addresses'
+        addresses = dict(simulation=False, interfaces=dict(wifi=dict(addresses=['10.0.0.8']),
+                                                          hotspot=dict(addresses=['192.168.77.1'])))
+        self.web.network.access_addresses = MagicMock(return_value=addresses)
+        with self.assertRaises(urllib.error.HTTPError) as error:
+            self.request(path, token=False)
+        self.assertEqual(error.exception.code, 403)
+        self.web.network.access_addresses.assert_not_called()
+        self.assertEqual(self.request(path), addresses)
+        self.assertFalse(self.web.network.enabled)
+        self.web.network.access_addresses.reset_mock()
+        self.request('/api/diagnose', {})
+        with self.assertRaises(urllib.error.HTTPError) as error:
+            self.request(path)
+        self.assertEqual(error.exception.code, 409)
+        self.web.network.access_addresses.assert_not_called()
+        self.worker.poll.return_value = 0
+        with patch.object(self.web.ota, 'status', return_value=dict(busy=True)):
+            with self.assertRaises(urllib.error.HTTPError) as error:
+                self.request(path)
+        self.assertEqual(error.exception.code, 409)
+        self.web.network.access_addresses.assert_not_called()
 
     def test_ota_token_task_and_maintenance_guards(self):
         for path in ('/api/ota/check', '/api/ota/install'):

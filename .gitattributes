@@ -1,0 +1,13 @@
+# Preserve CAD/manufacturing files and vendored dependency hashes across platforms.
+/hardware/**/*.kicad_* -text
+/hardware/**/fp-lib-table -text
+/hardware/**/sym-lib-table -text
+/hardware/**/*.step -text
+/hardware/**/*.stp -text
+/hardware/**/*.STEP -text
+/hardware/**/*.STP -text
+/hardware/**/*.csv -text
+/hardware/**/*.ipc -text
+/hardware/**/*.FCStd binary
+/hardware/**/*.zip binary
+/hardware/pcb/libs/dependencies.json text eol=lf
