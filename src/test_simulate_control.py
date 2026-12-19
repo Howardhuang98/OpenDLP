@@ -114,8 +114,8 @@ class SimulationTests(unittest.TestCase):
         self.request('/api/diagnose', {})
         self.assert_http_error(409, path)
         self.request('/api/stop', {})
-        self.request('/api/ota/check', {})
-        self.request('/api/ota/install', {'version': 'v0.4', 'confirm': True})
+        release = self.request('/api/ota/check', {})
+        self.request('/api/ota/install', {'version': release['latest'], 'confirm': True})
         self.assert_http_error(409, path)
 
     def test_shared_page_mode_and_token(self):
@@ -265,18 +265,62 @@ class SimulationTests(unittest.TestCase):
         self.request('/api/diagnose', {})
         self.assert_http_error(409, '/api/ota/check', payload={})
         self.request('/api/stop', {})
-        self.assertTrue(self.request('/api/ota/check', {})['available'])
+        release = self.request('/api/ota/check', {})
+        self.assertTrue(release['available'])
+        self.assertEqual(release['current'], Path(__file__).resolve().parent.parent.joinpath('VERSION').read_text().strip())
         self.assert_http_error(400, '/api/ota/install', payload={})
-        self.assertTrue(self.request('/api/ota/install', {'version': 'v0.4', 'confirm': True})['busy'])
+        self.assertTrue(self.request('/api/ota/install', {'version': release['latest'], 'confirm': True})['busy'])
         for path in ('/api/start', '/api/diagnose', '/api/settings', '/api/network/scan'):
             self.assert_http_error(409, path, payload={})
         self.assertTrue(self.request('/api/status')['maintenance'])
         self.assertFalse(self.request('/api/stop', {})['active'])
 
-    def test_no_hardware_or_process_imports(self):
+    def test_vision_round_trip_never_projects_the_photo(self):
+        try:
+            import vision_geometry
+        except ImportError:
+            self.skipTest('optional vision dependencies unavailable')
+        path = '/api/camera/vision'
+        self.assert_http_error(403, path, payload={'action':'codes'})
+        self.assert_http_error(403, path, payload={'action':'status'}, token=False)
+        key = self.request('/api/camera/session', dict(action='open', confirm=True, share=True))['session']
+        def act(action):
+            return self.request(path, dict(action=action, session=key, tolerance=1))
+        self.assert_http_error(400, path, payload=dict(action='crosses', session=key))
+        for stage in ('codes','squares','crosses'):
+            result = act(stage)
+            self.assertGreater(result['count'], 3)
+        self.assertLess(result['max_px'], 1)
+        self.assertIsNone(act('status')['saved'])
+        self.assertEqual(len(act('save')['saved']['matrix']), 3)
+        shot = act('photo')
+        self.assertEqual(Image.open(io.BytesIO(base64.b64decode(shot['jpeg']))).size, (1280,720))
+        self.request('/api/camera/session', dict(action='close', session=key))
+        payload = dict(source='white', vision_photo=shot['photo'])
+        self.request('/api/preview', payload)
+        meta = json.loads(self.response_headers['X-Image-Meta'])
+        self.assertNotIn('vision_error', meta)
+        self.assertIn('vision_warning', meta)
+        self.assertTrue(self.request('/api/start',dict(payload,expected_image_sha256=meta['sha256']))['active'])
+        self.request('/api/stop',{})
+        plain = dict(source='upload',image=self.encoded_image((225,140)),editor={'x':30,'rotation':12})
+        original = self.request('/api/preview', plain)
+        aligned = dict(plain,vision_photo=shot['photo'])
+        self.assertEqual(original,self.request('/api/preview',aligned))
+        aligned['expected_image_sha256'] = json.loads(self.response_headers['X-Image-Meta'])['sha256']
+        self.assertTrue(self.request('/api/start',aligned)['active'])
+        record = self.server.history.active_id
+        self.assertEqual(original,self.server.history.get(record,'image'))
+        self.assertNotIn(shot['photo'],json.dumps(self.server.history.get(record)))
+        self.request('/api/stop',{})
+        self.assertTrue(self.request('/api/start',dict(source='white'))['active'])
+
+    def test_no_hardware_imports_and_only_recording_can_encode_video(self):
         allowed = {'argparse', 'datetime', 'http', 'io', 'json', 'math', 'pathlib',
                    'secrets', 'threading', 'time', 'PIL', 'image_preview', 'base64', 'hashlib', 'app_settings', 'copy', 'uuid', 'wifi_config', 'network_preferences', 'calibration_workflow', 'simulated_ota', 'camera_session', 'simulated_camera', 'camera_geometry', 'numpy', 'exposure_history', 'machine_status'}
-        for filename in ('simulate_control.py', 'image_preview.py', 'app_settings.py', 'wifi_config.py', 'network_preferences.py', 'calibration_workflow.py', 'simulated_ota.py','camera_session.py','simulated_camera.py','camera_geometry.py'):
+        allowed.update({'vision_alignment', 'vision_geometry', 'cv2'})
+        allowed.add('exposure_recording')  # Optional FFmpeg encoding, no device access.
+        for filename in ('simulate_control.py', 'image_preview.py', 'app_settings.py', 'wifi_config.py', 'network_preferences.py', 'calibration_workflow.py', 'simulated_ota.py','camera_session.py','simulated_camera.py','camera_geometry.py','vision_alignment.py','vision_geometry.py'):
             tree = ast.parse(Path(__file__).with_name(filename).read_text(encoding='utf-8'))
             for node in ast.walk(tree):
                 if isinstance(node, ast.Import):
@@ -339,13 +383,14 @@ class SimulationTests(unittest.TestCase):
         self.assertNotIn('DemoOnly123!', json.dumps(self.request('/api/settings')))
 
     def test_editor_preview_start_consistency_and_stale_rejection(self):
-        payload = {'source': 'grid', 'editor': {'scale': 50, 'rotation': 30, 'x': 20}}
+        payload = {'source': 'grid', 'editor': {'width': 800, 'height': 600, 'scale': 50, 'rotation': 30, 'x': 20}}
         self.request('/api/preview', payload)
         meta = json.loads(self.response_headers['X-Image-Meta'])
         self.assert_http_error(400, '/api/start', payload=payload)
         payload['expected_image_sha256'] = meta['sha256']
         started = self.request('/api/start', payload)
         self.assertEqual(started['image_meta'], meta)
+        self.assertEqual(meta['resized_size'], [400, 300])
         self.request('/api/stop', {})
         payload['editor']['x'] = 21
         self.assert_http_error(400, '/api/start', payload=payload)

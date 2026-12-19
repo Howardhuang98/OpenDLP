@@ -9,7 +9,8 @@ from wifi_config import wifi_config
 from network_preferences import NetworkPreferences
 from calibration_workflow import validate_manual_record, evaluate_manual
 
-DEFAULTS = dict(seconds=10, pwm=100, auto_preview=True, show_grid=False, poll_ms=1000)
+DEFAULTS = dict(seconds=10, pwm=100, auto_preview=True, show_grid=False, poll_ms=1000,
+                record_before=5, record_after=5)
 
 
 def bounded(data, key, low, high, integer=False):
@@ -48,6 +49,8 @@ def calibration(data):
 
 
 def defaults(data):
+    if isinstance(data, dict):
+        data = {'record_before': 5, 'record_after': 5, **data}
     if not isinstance(data, dict) or set(data) != set(DEFAULTS):
         raise ValueError('默认参数字段不完整或包含未知设置')
     result = dict(seconds=bounded(data, 'seconds', 0.1, 120),
@@ -57,6 +60,8 @@ def defaults(data):
         if not isinstance(data[key], bool):
             raise ValueError(f'{key} 必须为布尔值')
         result[key] = data[key]
+    for key in ('record_before', 'record_after'):
+        result[key] = bounded(data, key, 0, 30)
     return result
 
 

@@ -43,6 +43,9 @@ def validate(request):
             if type(manual[key]) not in (int, float) or not low <= manual[key] <= high:
                 raise ValueError(f'相机{label}应在 {low}–{high} 范围内')
     if request.get('purpose') == 'board':
+        if 'points' in request:
+            from camera_geometry import manual_board_points
+            manual_board_points(request['points'])
         for key in ('dx','dy'):
             v = request.get(key)
             if type(v) not in (int,float) or not 0.01 <= v <= 1000:
@@ -169,6 +172,7 @@ class CameraSession:
                     report.pop('jpeg',None)
                 if purpose == 'board':
                     self.plane = report.pop('plane')
+                    report['matrix'] = self.plane['matrix']
                     self.plane['manual'] = request['manual']
                     self.plane_end = self.clock()+120
                 if purpose == 'preview':
@@ -199,6 +203,8 @@ class CameraSession:
         if purpose == 'markers' and (not self.plane or now>=self.plane_end):
             raise ValueError('请先在本次会话测量同平面的标定板')
         request = dict(purpose=purpose, share=self.share, plane=self.plane, manual=data.get('manual'))
+        if purpose == 'board' and 'points' in data:
+            request['points'] = data['points']
         if purpose == 'preview':
             request['fps'] = frame_rate(data.get('fps', 0.5), focus=True)
         for k in ('dx','dy','width','height','tolerance'):

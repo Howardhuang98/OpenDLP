@@ -28,6 +28,8 @@ class ExposureHistory:
                 created TEXT NOT NULL, finished TEXT, state TEXT NOT NULL,
                 simulation INTEGER NOT NULL, config TEXT NOT NULL,
                 image BLOB NOT NULL, thumbnail BLOB NOT NULL, error TEXT NOT NULL DEFAULT '')''')
+            self.db.execute('''CREATE TABLE IF NOT EXISTS exposure_videos (
+                id TEXT PRIMARY KEY, video BLOB NOT NULL, metadata TEXT NOT NULL)''')
             # A restarted controller cannot attest that an unfinished exposure completed.
             with self.db:
                 self.db.execute("UPDATE exposures SET state='interrupted', finished=?, error=? WHERE state='running'",
@@ -50,7 +52,7 @@ class ExposureHistory:
         preview.thumbnail((320, 180))
         preview.save(thumb, format='PNG')
         # Explicit allowlist prevents accidental persistence of upload or network secrets.
-        config = {key: job[key] for key in ('seconds', 'frames', 'pwm', 'image_meta', 'calibration') if key in job}
+        config = {key: job[key] for key in ('seconds', 'frames', 'pwm', 'image_meta', 'calibration', 'record') if key in job}
         identity = uuid.uuid4().hex
         with self.lock:
             if self.active_id:
@@ -94,6 +96,11 @@ class ExposureHistory:
     def get(self, identity, asset=None):
         identity = self.validate(identity)
         with self.lock:
+            if asset == 'video':
+                row = self.db.execute('SELECT video FROM exposure_videos WHERE id=?', (identity,)).fetchone()
+                if not row:
+                    raise FileNotFoundError('录像不存在')
+                return row[0]
             if asset in ('image', 'thumbnail'):
                 column = 'image' if asset == 'image' else 'thumbnail'
                 row = self.db.execute(f'SELECT {column} FROM exposures WHERE id=?', (identity,)).fetchone()
@@ -102,16 +109,28 @@ class ExposureHistory:
                 return row[0]
             row = self.db.execute('SELECT created, finished, state, simulation, config, error FROM exposures WHERE id=?',
                                   (identity,)).fetchone()
+            video = self.db.execute('SELECT metadata FROM exposure_videos WHERE id=?', (identity,)).fetchone()
         if not row:
             raise FileNotFoundError('记录不存在')
         return dict(id=identity, created=row[0], finished=row[1], state=row[2], simulation=bool(row[3]),
-                    config=json.loads(row[4]), error=row[5])
+                    config=json.loads(row[4]), error=row[5], video=json.loads(video[0]) if video else None)
+
+    def save_video(self, identity, video, metadata):
+        self.validate(identity)
+        if not video or len(video) > 32 * 1024 * 1024:
+            raise ValueError('录像大小超出限制')
+        with self.lock, self.db:
+            if identity != self.active_id:
+                raise RuntimeError('录像对应的任务已结束')
+            self.db.execute('INSERT INTO exposure_videos VALUES (?, ?, ?)',
+                            (identity, video, json.dumps(metadata, ensure_ascii=False)))
 
     def delete(self, identity):
         identity = self.validate(identity)
         with self.lock, self.db:
             if identity == self.active_id:
                 raise RuntimeError('曝光进行中，不能删除此记录')
+            self.db.execute('DELETE FROM exposure_videos WHERE id=?', (identity,))
             cursor = self.db.execute('DELETE FROM exposures WHERE id=?', (identity,))
             if not cursor.rowcount:
                 raise FileNotFoundError('记录不存在')
@@ -132,9 +151,9 @@ def history_response(history, path):
     if len(parts) not in (4, 5) or parts[:3] != ['', 'api', 'history']:
         raise FileNotFoundError('记录不存在')
     asset = parts[4] if len(parts) == 5 else None
-    if asset not in (None, 'image', 'thumbnail'):
+    if asset not in (None, 'image', 'thumbnail', 'video'):
         raise FileNotFoundError('记录不存在')
-    return history.get(parts[3], asset), 'image/png' if asset else 'application/json; charset=utf-8'
+    return history.get(parts[3], asset), ('video/mp4' if asset == 'video' else 'image/png') if asset else 'application/json; charset=utf-8'
 
 
 # SQLite errors must produce HTTP errors rather than silently skipping archival.

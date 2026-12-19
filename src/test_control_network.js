@@ -24,13 +24,12 @@ function setup(simulation=false){
     return {context,el};
 }
 
-test('HTTP permits the Wi-Fi form but shows a plaintext warning and still needs confirmation',()=>{
+test('Wi-Fi form is concise and still requires a deliberate connection action',()=>{
     const {context,el}=setup();
     context.data={can_add:true,credential_transport:false,profiles:[],interface:'wlan0',message:'Enabled'};
     vm.runInContext('showNetwork(data)',context);
     assert.equal(el('wifi-password').disabled,false);
-    assert.equal(el('wifi-transport-warning').hidden,false);
-    assert.match(el('wifi-transport-warning').textContent,/HTTP.*未加密.*截获/);
+    assert.equal(el('wifi-transport-warning').hidden,true);
     assert.equal(el('wifi-add').disabled,true);
     el('wifi-ssid').value='Test';el('wifi-add-confirm').checked=true;
     vm.runInContext('wifiButtons(false)',context);
@@ -40,7 +39,7 @@ test('HTTP permits the Wi-Fi form but shows a plaintext warning and still needs 
     assert.equal(el('wifi-password').disabled,true);
     vm.runInContext('showNetwork(data)',context);
     assert.equal(el('wifi-add-confirm').checked,false);
-    assert.match(script,/askConfirmation\(`[^`]*wifiTransportWarning\(networkState\)/);
+    assert.match(script,/askConfirmation\(`连接 Wi-Fi/);
 });
 
 function networkData(){return {preferences:{revision:0,hotspot_enabled:true,wifi_enabled:true,default_uuid:'demo-lab'},controller:{available:true,applied_revision:0,hotspot_active:true,wifi_active:false,error:''},can_configure:true,can_connect:true,can_scan:true,can_add:true,profiles:[{uuid:'demo-lab',name:'Lab'},{uuid:'demo-home',name:'Home'}]};}
@@ -149,8 +148,8 @@ test('scan renders names as text, blocks enterprise networks and selection clear
     el('wifi-scan-results').onchange();assert.equal(el('wifi-ssid').value,'<img src=x>');assert.equal(el('wifi-password').value,'');assert.equal(el('wifi-add-confirm').checked,false);assert.equal(el('wifi-password').focused,true);
 });
 
-test('TLS and simulation do not claim plaintext submission; missing metadata stays conservative',()=>{
-    for(const [simulation,transport,warning] of [[false,true,false],[true,false,false],[false,undefined,true]]){
+test('network transport metadata adds no repeated advisory paragraphs',()=>{
+    for(const [simulation,transport,warning] of [[false,true,false],[true,false,false],[false,undefined,false]]){
         const {context,el}=setup(simulation);
         context.data={can_add:true,credential_transport:transport,profiles:[]};
         vm.runInContext('showNetwork(data)',context);

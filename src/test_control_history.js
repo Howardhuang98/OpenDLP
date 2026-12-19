@@ -11,7 +11,7 @@ function setup(){
     const make=()=>({textContent:'',children:[],hidden:false,disabled:false,open:false,attributes:{},
         append(...nodes){this.children.push(...nodes);},replaceChildren(){this.children=[];},
         setAttribute(k,v){this.attributes[k]=v;},removeAttribute(k){delete this.attributes[k];},
-        addEventListener(){},showModal(){this.open=true;},close(){this.open=false;}});
+        pause(){},addEventListener(){},showModal(){this.open=true;},close(){this.open=false;}});
     const el=id=>{if(!elements.has(id))elements.set(id,make());return elements.get(id);};
     const c=vm.createContext({el,connected:true,location:{hash:'#projection'},document:{hidden:false,createElement:make},
         window:{addEventListener(){}},token:'test-token',AbortController,setTimeout,clearTimeout,Blob,
@@ -84,5 +84,16 @@ test('all history assets and machine requests use the control token',async()=>{
 
 test('selected repetitive disclaimers are removed while essential confirmations remain',()=>{
     for(const text of ['不会用默认 IP 代替实际状态','模拟开关与网络，重启模拟服务后重置','全部为示例网络，不读取或修改本机 Wi-Fi'])assert.ok(!html.includes(text));
-    assert.match(html,/关闭 UV 遮光罩/);assert.match(html,/删除后不可恢复/);
+    assert.match(html,/关闭 UV 遮光罩/);assert.match(html,/askConfirmation\('删除这次曝光的图片、配置和录像/);
+});
+
+test('history videos load with authenticated resource fetch and expose an MP4 download',async()=>{
+    const {c,el,requests}=setup();const reads=[];
+    c.readResource=async(path,blob)=>{reads.push(path);return blob?new Blob(['asset']):{...record,config:{seconds:1,pwm:20},video:{format:'MP4'}};};
+    await c.openHistory(record.id);
+    assert.ok(reads.includes('/api/history/'+record.id+'/video'));
+    assert.equal(el('history-video').hidden,false);
+    assert.equal(el('history-video-download').hidden,false);
+    assert.ok(el('history-video-download').download.endsWith('.mp4'));
+    assert.equal(requests.length,0);
 });

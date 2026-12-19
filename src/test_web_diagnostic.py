@@ -15,11 +15,47 @@ import threading
 import unittest
 import urllib.error
 import urllib.request
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, Mock, patch
 from PIL import Image
+from exposure_recording import SimulatedProjection, FrameRecorder
 
 
 class DiagnosticTests(unittest.TestCase):
+    def test_recording_reserves_task_through_save_and_video_requires_token(self):
+        self.web.settings.data['defaults'].update(record_before=.2, record_after=.4)
+        self.web.camera.worker.capture = Mock(return_value={'frame': Image.new('L', (1280, 1024), 80)})
+        self.web.camera.worker.release = Mock()
+        child = []
+        def spawn(*args, **kwargs):
+            if 'exposure_worker.py' not in str(args[0]):
+                raise AssertionError(f'Unexpected subprocess: {args[0]}')
+            child.append(SimulatedProjection(.1, prepare=0, cleanup=0))
+            return child[0]
+        self.popen.side_effect = spawn
+        payload = dict(source='test', seconds=.1, record={'enabled':True})
+        _, meta = self.web.render_image(payload)
+        payload['expected_image_sha256'] = meta['sha256']
+        with patch.object(FrameRecorder, 'encode', return_value=(b'fixture mp4', {'format':'MP4'})):
+            self.assertTrue(self.request('/api/start', payload)['active'])
+            identity = self.web.history.active_id
+            self.assertFalse(child)  # Camera/pre-roll precedes DLP launch.
+            for endpoint, body in [('/api/start', payload), ('/api/diagnose', {}),
+                                   ('/api/network/scan', {}), ('/api/ota/check', {}),
+                                   ('/api/camera/session', {'action':'open','confirm':True,'share':True})]:
+                with self.subTest(endpoint=endpoint), self.assertRaises(urllib.error.HTTPError) as error:
+                    self.request(endpoint, body)
+                self.assertEqual(error.exception.code, 409)
+            self.web.process.wait(timeout=10)
+            self.assertFalse(self.request('/api/status')['active'])
+        record = self.request('/api/history/'+identity)
+        self.assertEqual(record['state'], 'completed', record['error'])
+        self.assertEqual(record['config']['record']['before'], .2)
+        self.assertEqual(record['video']['format'], 'MP4')
+        with self.assertRaises(urllib.error.HTTPError) as error:
+            self.request('/api/history/'+identity+'/video', token=False)
+        self.assertEqual(error.exception.code, 403)
+        self.assertEqual(self.request('/api/history/'+identity+'/video'), b'fixture mp4')
+
     def setUp(self):
         spec = importlib.util.spec_from_file_location('web_under_test', Path(__file__).with_name('web_control.py'))
         self.web = importlib.util.module_from_spec(spec)
@@ -155,6 +191,45 @@ class DiagnosticTests(unittest.TestCase):
         job = json.loads((self.web.DATA/'job.json').read_text())
         self.assertEqual(job['image_meta'], meta)
         self.popen.assert_called_once()
+
+    def test_vision_capture_requires_same_live_window_and_never_retries(self):
+        cam = MagicMock()
+        target = Image.new('L',(2560,1440))
+        dark = dict(device='serial',frame='dark',camera_settings={})
+        window = MagicMock()
+        self.worker.wait.return_value = 0
+        def launch(*args):
+            self.web.process = self.worker
+            return self.worker,window
+        def read(request,guard):
+            self.assertTrue(guard())
+            if request['purpose']=='vision_dark':
+                return dark
+            return dict(dark,frame='lit') if guard() else None
+        cam.capture.side_effect = read
+        for late in (False,True):
+            self.web.process = None
+            window.phase.side_effect = ['active','active','active','ended' if late else 'active']
+            with (patch.object(self.web.camera,'worker',cam),patch.object(self.web,'launch',side_effect=launch) as start):
+                args = (target,{},('codes',1,50,None),lambda:True)
+                if late:
+                    with self.assertRaisesRegex(RuntimeError,'投影窗口'):
+                        self.web.vision_acquire(*args)
+                else:
+                    self.assertEqual(self.web.vision_acquire(*args),('lit','serial','dark'))
+                start.assert_called_once()
+        self.popen.assert_not_called()
+
+    def test_vision_stop_cannot_stop_an_unrelated_job(self):
+        lease = self.request('/api/camera/session', dict(action='open', confirm=True, share=True))
+        self.web.process = self.worker
+        with self.assertRaises(urllib.error.HTTPError) as caught:
+            self.request('/api/stop', dict(vision_session='not-this-session'))
+        self.assertEqual(caught.exception.code, 403)
+        self.worker.terminate.assert_not_called()
+        self.request('/api/stop', dict(vision_session=lease['session']))
+        self.worker.terminate.assert_called_once()
+        self.assertIsNone(self.web.camera.owner)
 
     def test_exposure_history_states_deletion_and_auth(self):
         for path in ('/api/machine', '/api/history'):
@@ -374,7 +449,7 @@ class DiagnosticTests(unittest.TestCase):
             with self.assertRaises(urllib.error.HTTPError) as error:
                 self.request(path, body, token=False)
             self.assertEqual(error.exception.code, 403)
-        self.assertEqual(self.request('/api/settings', payload)['defaults'], value)
+        self.assertEqual(self.request('/api/settings', payload)['defaults'], dict(value, record_before=5, record_after=5))
         self.assertTrue((self.web.DATA/'settings.json').exists())
         with self.assertRaises(urllib.error.HTTPError) as error:
             self.request('/api/settings', payload)

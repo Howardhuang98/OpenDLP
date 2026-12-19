@@ -59,6 +59,11 @@ def editor_options(payload):
     # Retain the legacy boolean field for old clients, but canvas overflow is
     # always allowed. Cropping affects only the output, never the source image.
     result['allow_crop'] = True
+    if 'width' in options or 'height' in options:
+        if 'width' not in options or 'height' not in options:
+            raise ValueError('宽度和高度必须一起设置')
+        for key in ('width', 'height'):
+            result[key] = number(options, key, 1, 1, 8192, True)
     if options.keys() - result.keys():
         raise ValueError('未知编辑参数：' + ', '.join(sorted(options.keys() - result.keys())))
     if result['line_width'] > result['pattern_step'] // 2:
@@ -179,10 +184,11 @@ def render_image(payload):
         im = test_pattern(kind, options['pattern_step'], options['line_width'])
         alpha = Image.new('L', im.size, 255)
     source_size = im.size
+    base_size = (options.get('width', im.width), options.get('height', im.height))
     factor = options['scale'] / 100
     if options['fit']:
-        factor *= min(CANVAS[0] / im.width, CANVAS[1] / im.height, 1)
-    size = (max(1, round(im.width * factor)), max(1, round(im.height * factor)))
+        factor *= min(CANVAS[0] / base_size[0], CANVAS[1] / base_size[1], 1)
+    size = (max(1, round(base_size[0] * factor)), max(1, round(base_size[1] * factor)))
     check_size(size)
     radians = math.radians(options['rotation'])
     # Bound allocation before rotate(expand=True), including its rounding margin.
@@ -214,7 +220,7 @@ def render_image(payload):
     canvas = Image.new('L', CANVAS)
     canvas.paste(im, (x, y))
     histogram = canvas.histogram()
-    meta = dict(source=kind, source_size=list(source_size), transformed_size=list(im.size),
+    meta = dict(source=kind, source_size=list(source_size), resized_size=list(size), transformed_size=list(im.size),
                 canvas=list(CANVAS), origin=[x, y], clipped=clipped, editor=options,
                 lit_pixels=CANVAS[0]*CANVAS[1]-histogram[0],
                 lit_percent=round(100*(CANVAS[0]*CANVAS[1]-histogram[0])/(CANVAS[0]*CANVAS[1]), 2),

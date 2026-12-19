@@ -1,4 +1,4 @@
-"""Loopback-only UI simulator with isolated history; no hardware or subprocesses."""
+"""Loopback-only UI simulator; synthetic camera, optional FFmpeg video encoding."""
 import argparse
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -18,6 +18,8 @@ from exposure_history import ExposureHistory, history_response, StorageError
 from machine_status import MachineStatus
 from camera_session import CameraSession, local_access, observation_options
 from simulated_camera import SimulatedCamera
+from vision_alignment import VisionAlignment
+from exposure_recording import RecordedJob, SimulatedProjection, recording_options
 
 ROOT = Path(__file__).resolve().parent
 MAX_BODY = 12000000
@@ -44,8 +46,26 @@ class Simulation:
         self.history = None
         self.history_result = 'completed'
         self.calibration = None
+        self.vision = VisionAlignment(simulation=True)
+        self.recording = None
+        self.record_camera = SimulatedCamera()
 
     def status(self):
+        if self.recording is not None:
+            job = self.recording
+            self.active = job.poll() is None
+            self.phase = '模拟 · '+job.phase
+            history_error = ''
+            if not self.active and self.history.active_id:
+                try:
+                    self.history.finish('failed' if job.error else 'stopped' if job.cancel.is_set() else 'completed', job.error)
+                except (OSError, StorageError) as exc:
+                    history_error = str(exc)
+            return dict(simulation=True, active=self.active, phase=self.phase,
+                        elapsed=round(self.clock()-self.started, 1) if self.active else 0,
+                        seconds=self.duration, remaining=0, log=self.log+'\n'+job.error,
+                        service_online=True, task_kind=self.kind, hardware=self.hardware,
+                        image_meta=self.image_meta, history_error=history_error)
         elapsed = max(0, self.clock() - self.started) if self.started is not None else 0
         exposure_elapsed = max(0, elapsed - self.PREPARE - self.TRANSFER)
         remaining = 0
@@ -90,7 +110,7 @@ class Simulation:
                     log=self.log, service_online=True, task_kind=self.kind,
                     hardware=self.hardware, image_meta=self.image_meta, history_error=history_error)
 
-    def start(self, kind, payload):
+    def start(self, kind, payload, defaults=None):
         self.status()
         if self.active:
             raise RuntimeError('已有模拟任务正在运行')
@@ -98,6 +118,8 @@ class Simulation:
             raise RuntimeError('上一条曝光记录尚未保存，请重试')
         duration = 0
         meta = None
+        options = recording_options(payload, defaults or {}) if kind == 'exposure' else None
+        self.recording = None
         if kind == 'exposure':
             seconds = float(payload.get('seconds', 10))
             pwm_value = float(payload.get('pwm', 100))
@@ -107,10 +129,14 @@ class Simulation:
                 raise ValueError('PWM 必须为 0–1023 的整数')
             image, meta = render_image(payload)
             verify_preview(payload, meta)
+            self.vision.verify(payload, image, meta)
             duration = round(seconds * 60) / 60
             if self.history is not None:
-                self.history.begin(image, dict(seconds=seconds, frames=round(seconds*60), pwm=int(pwm_value),
-                                               image_meta=meta, calibration=self.calibration), simulation=True)
+                job = dict(seconds=seconds, frames=round(seconds*60), pwm=int(pwm_value),
+                           image_meta=meta, calibration=self.calibration)
+                if options:
+                    job['record'] = options
+                self.history.begin(image, job, simulation=True)
         self.kind = kind
         self.duration = duration
         self.started = self.clock()
@@ -123,9 +149,27 @@ class Simulation:
         if kind == 'exposure':
             self.log += f'\n[模拟] 设定 {duration:g} 秒，PWM {int(pwm_value)}；仅演示计时。'
             self.log += f'\n[模拟] 图案 SHA256: {meta["sha256"]}；裁剪: {meta["clipped"]}'
+        if options:
+            projection = []
+            def launch():
+                projection.append(SimulatedProjection(duration, self.PREPARE+self.TRANSFER, self.CLEANUP))
+                return projection[0]
+            self.recording = RecordedJob(self.record_camera, options, launch, lambda: projection[0].phase(),
+                                         self.history, self.history.active_id, duration)
+            self.recording.start()
+            recording = self.recording
+            def finish():
+                recording.wait()
+                with self.lock:
+                    if self.recording is recording:
+                        self.status()
+            threading.Thread(target=finish, daemon=True).start()
         return self.status()
 
     def stop(self):
+        if self.recording and self.recording.poll() is None:
+            self.recording.terminate()
+            return self.status()
         self.status()
         if self.active:
             self.active = False
@@ -160,7 +204,7 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path == '/api/camera/status':
             if self.headers.get('X-Control-Token') != self.server.simulation.token:
                 return self.send(403, {'error':'请刷新页面后重试'})
-            return self.send(200,dict(simulation=True,active=self.server.camera.inflight,alignment_enabled=False))
+            return self.send(200,dict(simulation=True,active=self.server.camera.inflight,alignment_enabled=True,recording_supported=True))
         elif self.path == '/api/status':
             with self.server.simulation.lock:
                 self.send(200, dict(self.server.simulation.status(), ota=self.server.ota.status(),
@@ -207,7 +251,7 @@ class Handler(BaseHTTPRequestHandler):
         # Windows socket with unread body bytes can reset the error response.
         try:
             length = int(self.headers.get('Content-Length', '0'))
-            if self.path.startswith('/api/camera/') and length > 2048:
+            if self.path.startswith('/api/camera/') and length > (16384 if self.path == '/api/camera/vision' else 2048):
                 raise ValueError('相机请求过大')
             if not 0 <= length <= MAX_BODY:
                 raise ValueError('上传内容过大（上限 12 MB）')
@@ -221,7 +265,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.headers.get('X-Control-Token') != sim.token:
             self.send(403, {'error': '请刷新页面后重试'})
             return
-        if self.path not in ('/api/camera/observe','/api/camera/session','/api/camera/capture','/api/camera/demo','/api/preview', '/api/start', '/api/diagnose', '/api/stop', '/api/settings', '/api/network/connect', '/api/network/add', '/api/network/scan', '/api/network/configure', '/api/ota/check', '/api/ota/install', '/api/history/delete'):
+        if self.path not in ('/api/camera/vision','/api/camera/observe','/api/camera/session','/api/camera/capture','/api/camera/demo','/api/preview', '/api/start', '/api/diagnose', '/api/stop', '/api/settings', '/api/network/connect', '/api/network/add', '/api/network/scan', '/api/network/configure', '/api/ota/check', '/api/ota/install', '/api/history/delete'):
             self.send(404, {'error': 'Not found'})
             return
         try:
@@ -234,6 +278,9 @@ class Handler(BaseHTTPRequestHandler):
                 local_access(self)
                 if self.path == '/api/camera/observe':
                     return self.send(200, self.server.camera.observe(payload, self.client_address[0]))
+                if self.path == '/api/camera/vision':
+                    return self.send(200, sim.vision.dispatch(self.server.camera, payload,
+                        lambda: sim.status()['active'] or self.server.ota.status()['busy']))
                 result = self.server.camera.dispatch(self.path,payload,
                     lambda: sim.status()['active'] or self.server.ota.status()['busy'])
                 return self.send(200,result)
@@ -272,6 +319,7 @@ class Handler(BaseHTTPRequestHandler):
                 elif self.path == '/api/preview':
                     output = io.BytesIO()
                     image, meta = render_image(payload)
+                    sim.vision.annotate(payload, image, meta)
                     image.save(output, format='PNG')
                     self.send(200, output.getvalue(), 'image/png', image_meta=meta)
                 elif self.path == '/api/stop':
@@ -280,7 +328,7 @@ class Handler(BaseHTTPRequestHandler):
                     kind = 'diagnostic' if self.path == '/api/diagnose' else 'exposure'
                     sim.calibration = self.server.settings.public()['calibration']
                     options = observation_options(payload) if kind == 'exposure' else None
-                    result = sim.start(kind, payload)
+                    result = sim.start(kind, payload, self.server.settings.public()['defaults'])
                     if options:
                         def phase():
                             state = sim.status()
@@ -306,6 +354,9 @@ class Handler(BaseHTTPRequestHandler):
 
 class SimulationServer(ThreadingHTTPServer):
     def server_close(self):
+        if hasattr(self, 'simulation') and self.simulation.recording:
+            self.simulation.recording.terminate()
+            self.simulation.recording.wait(timeout=90)
         super().server_close()
         if hasattr(self, 'history'):
             with self.simulation.lock:
@@ -316,6 +367,8 @@ def make_server(port=8081, simulation=None, settings_path=None, history_path=Non
     server = SimulationServer(('127.0.0.1', port), Handler)
     server.daemon_threads = True
     server.simulation = simulation if simulation is not None else Simulation()
+    if settings_path:
+        server.simulation.vision = VisionAlignment(Path(settings_path).with_name('vision.json'), simulation=True)
     server.settings = Settings(settings_path, simulated=True)
     # Simulated profiles are ephemeral, so their preferences are also in memory.
     server.network = SimulatedNetwork()

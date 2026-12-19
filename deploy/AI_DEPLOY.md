@@ -73,6 +73,17 @@ Environment 覆盖配置（Wi-Fi／TLS 等）原位保留，不打印内容。�
 
 ## 5. 预检查、安装
 
+### v0.4 可选相机依赖检查
+
+按用户要使用的功能检查，不将可选相机缺项误报为普通投影无法安装：
+
+- 相机：服务使用的系统 Python 能导入 GI/Aravis 0.8、NumPy、Pillow，原服务用户具备目标 USB 权限；不在检查中主动采集。
+- 视觉：同一 Python 环境能导入 `cv2` 并访问 `cv2.aruco.DICT_4X4_50`。保留原 `DLP_ALLOW_VISION`，不自动打开真实 UV 标定入口。
+- 录像：`ffmpeg -version` 成功，`ffmpeg -encoders` 包含 `libx264`。缺失时提出安装方案，取得确认后安装；OTA 不安装依赖。
+- 保留 `control_data/vision.json`、`settings.json` 和 `history.sqlite3`；前后录像默认各 5 秒，旧配置可自动补默认值。保留已有 `camera-lan.txt`，不扩大相机访问网段。
+
+在最终报告中区分依赖检查、网页验证和未执行的相机／光学验收。
+
 脚本使用 `sudo -n`；如需 sudo 密码，由用户在 SSH 终端执行 `sudo -v`，不要替用户采集密码。没有权限则停止。
 
 ```bash

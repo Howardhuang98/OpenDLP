@@ -20,6 +20,30 @@ SESSION, CAPTURE = '/api/camera/session', '/api/camera/capture'
 
 
 class CameraMemoryTests(unittest.TestCase):
+    def test_vision_binary_keeps_newlines_and_rechecks_the_window(self):
+        raw = bytes(range(256))*5120
+        for end, truncated in ((True, False), (False, False), (True, True)):
+            worker = CameraProcess()
+            worker.child = MagicMock()
+            worker.child.poll.return_value = None
+            worker.child.stdin.write.side_effect = len
+            stream = io.BytesIO(b'{"peak_kib":50000,"device":"test"}\n'+(raw[:-1] if truncated else raw))
+            guard = MagicMock(side_effect=[True, end])
+            with (patch('camera_process.resources',return_value=(200,55)),
+                  patch('camera_process.select.select',return_value=([1],[],[])),
+                  patch('camera_process.os.read',side_effect=lambda fd,n:stream.read(n))):
+                if truncated:
+                    with self.assertRaises(RuntimeError):
+                        worker.capture(dict(purpose='vision_frame'),guard)
+                else:
+                    result = worker.capture(dict(purpose='vision_frame'),guard)
+                    if end:
+                        self.assertEqual(result['frame'].tobytes(), raw)
+                    else:
+                        self.assertIsNone(result)
+                    self.assertEqual(guard.call_count,2)
+                self.assertIsNone(worker.child)
+
     def test_worker_focus_has_no_extra_cooldown_and_uv_stays_slow(self):
         worker = CameraProcess()
         worker.child = MagicMock()
@@ -184,6 +208,17 @@ class SessionTests(unittest.TestCase):
         result = self.shot('snapshot',manual=manual)
         self.assertEqual(result['camera_settings'],manual)
         self.assertNotIn('jpeg',result)
+
+    def test_manual_board_has_independent_checks_and_exposes_matrix(self):
+        points = locate(simulated_frame('board'), 'board')
+        report = self.shot('board', dx=25, dy=14, points=points)
+        self.assertEqual(report['points'], points)
+        self.assertEqual(len(report['matrix']), 3)
+        self.assertLess(report['check_mm'], .1)
+        self.now += 1
+        for bad in (points[:-1], [[1, 1]]*25, [[-1, 0]]+points[1:]):
+            with self.assertRaises(ValueError):
+                self.shot('board', dx=25, dy=14, points=bad)
 
     def test_camera_change_invalidates_plane(self):
         self.shot('board',dx=25,dy=14)

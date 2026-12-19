@@ -26,11 +26,15 @@ test('uncalibrated canvas and axes use px automatically',()=>{
     assert.equal(el('canvas-size').textContent,'2560 × 1440 px');
     assert.equal(el('axis-y-title').textContent,'Y (px) ↓');
     assert.equal(el('coordinate-end').textContent,'2559, 1439 px ↘');
+    assert.equal(el('cal-state').textContent,'未标定');assert.equal(el('cal-open').textContent,'开始标定');
+    assert.equal(el('cal-results').hidden,true);assert.equal(el('cal-data').hidden,true);
 });
 
 test('loading or saving calibration switches both axes and canvas to mm',()=>{
     const {c,el}=setup(calibration);el('axis-unit').value='px';c.showCalibration();
     assert.equal(el('axis-unit').value,'mm');
+    assert.equal(el('cal-state').textContent,'已标定');assert.equal(el('cal-open').textContent,'重新标定');
+    assert.equal(el('cal-results').hidden,false);assert.equal(el('cal-result-size').textContent,'128.00 × 57.60 mm');
     assert.equal(el('canvas-size').textContent,'128.000 × 57.600 mm');
     assert.equal(el('axis-x').attributes['aria-label'],'X 轴（mm）');
     assert.equal(el('axis-y-title').textContent,'Y (mm) ↓');

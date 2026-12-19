@@ -2,6 +2,8 @@
 
 ## 选择更新方式
 
+当前正式版本为 [OpenDLP v0.4](https://github.com/Howardhuang98/OpenDLP/releases/tag/v0.4)，带 OTA ZIP 和 SHA-256 附件。v0.3 为保留的源码标签，没有对应正式 Release。
+
 | 场景 | 方式 |
 | --- | --- |
 | 首次安装、v0.1 升级、旧 WISE DLP 迁移 | [SSH 完整部署](Deployment) |
@@ -28,11 +30,17 @@ systemctl --user edit dlp-control.service
 Environment=DLP_ALLOW_OTA=1
 ```
 
-设备空闲时执行 daemon-reload、重启用户服务并刷新页面。在“设置 → 更新”点击检查，核对版本后确认安装。
+设备空闲时执行 daemon-reload、重启用户服务并刷新页面。在「设置 → 固件更新」点击检查，核对版本后确认安装。此入口更新应用，不刷写 DLP/FPGA 固件。
 
 更新流程：检查 Release → 下载和校验 → 进入维护 → 备份并替换应用 → 启动健康检查 → 成功或尝试回退。更新期间不可启动曝光、自检或修改设置。完成后手动刷新页面。
 
 应用数据保留于 `control_data/`，NetworkManager 的 Wi-Fi 凭据不由更新器改写。更新不自动曝光、自检、装依赖或重启树莓派。
+
+### v0.4 升级前检查
+
+录像需要 FFmpeg/libx264；视觉识别需要 NumPy 和带 ArUco 的 OpenCV；实机相机需要 Aravis/GI 和 USB 权限。缺少这些依赖时，普通投影可以先使用，相机功能按[相机部署文档](https://github.com/Howardhuang98/OpenDLP/blob/v0.4/docs/camera.md)另行安装。OTA 不会代装依赖或打开 `DLP_ALLOW_VISION`。
+
+旧尺寸标定、默认参数和历史随升级保留；未设置的录像前后时长采用各 5 秒。升级后刷新页面，避免旧网页与新后端混用。新增视觉与录像仍需现场验收。
 
 ## SSH 部署回退
 
@@ -61,4 +69,4 @@ OTA 事务位于 `~/.local/state/wise-dlp/ota/<事务ID>/`，与 SSH 部署备�
 
 正式 OTA 需要同一 Release 中的 `wise-dlp-update.zip` 与 `wise-dlp-update.zip.sha256`，不能用 GitHub 自动生成的 Source code ZIP 替代。包协议 `WISE DLP` 与旧命名为兼容字段，不应仅为改名而替换。
 
-v0.3 源码标签与 OTA 发布分别管理。保留 v0.2 原有附件。
+既有 v0.2 附件和 v0.3 源码标签保持不变，不用新版文件覆盖旧标签内容。

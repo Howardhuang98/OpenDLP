@@ -1,4 +1,4 @@
-# v0.2 程序流程
+# v0.4 程序流程
 
 本文描述当前源码实际执行的流程。系统由网页服务、每次任务的工作进程、底层驱动和可选热点服务组成。
 
@@ -12,6 +12,10 @@
 | `image_preview.py` | 图像数据 | 硬件服务与模拟服务共用的灰度画布、内置图案和居中处理 |
 | `calibration_workflow.py` | 固定像素几何、人工毫米观测、验证阈值 | 生成目标坐标、计算 X/Y 比例和验证误差；无硬件／相机依赖 |
 | `exposure_worker.py` | `control_data/job.json` | 初始化、传图、有限帧曝光和资源清理 |
+| `exposure_recording.py` | 录像选项、相机帧、曝光进程 | 前后录像、实际曝光时序、取消、FFmpeg 编码及入库 |
+| `exposure_history.py` | 最终图案、配置、状态、可选 MP4 | SQLite 历史，读取／下载／删除 |
+| `vision_alignment.py`、`vision_geometry.py` | 相机照片、编码／方块／十字、手动选点 | 平面映射、独立验证、照片校正、圆点板尺寸测量 |
+| `camera_process.py`、`camera_worker.py` | 相机采集请求 | 隔离 Aravis 子进程，采集原始帧或返回灰度小图 |
 | `check_startup.py` | 可选 `--result` 输出路径 | 启动、复用、待机检查；写入结构化结果 |
 | `UV_projector/controller.py` | I²C／SPI 对象与图像数组 | DLPC1438 模式、LED 参数、FPGA 缓冲和状态信号 |
 | `UV_projector/img_convert.py` | 文件路径 | 底层文件图像接口使用的转换函数；保留供驱动调用 |
@@ -19,7 +23,11 @@
 
 网页不直接操作 GPIO。任务工作进程使用底层驱动，热点服务不调用投影驱动。
 
-手动标定由网页四步向导组织，独立预览 `source=calibration`，不改变图案编辑器状态。`image_preview.py` 生成两组固定十字中心距图案，预览与曝光沿用同一渲染及哈希校验；用户明确确认后才通过原任务接口投影。`app_settings.py` 保存原始观测和可选 `workflow` 记录，通过 `calibration_workflow.py` 重新验证，响应附带派生误差报告。旧标定无流程记录仍可读取，标记为未经向导复核。未来相机仅作为新的观测来源另行开发，本版仅接受人工记录。
+手动标定由网页四步向导组织，独立预览 `source=calibration`，不改变图案编辑器状态。`image_preview.py` 生成两组固定十字中心距图案，预览与曝光沿用同一渲染及哈希校验；用户明确确认后才通过原任务接口投影。`app_settings.py` 保存原始观测和可选 `workflow` 记录，通过 `calibration_workflow.py` 重新验证，响应附带派生误差报告。旧标定无流程记录仍可读取，标记为未经向导复核。
+
+v0.4 视觉标定支持编码识别视野、方块拟合、独立十字验证的三轮流程，以及手动对应点输入；保存映射和有效区到 `vision.json`。工件单拍后校正为 DLP 平面底图，用户手动定位图案。尺寸自动测量另外使用已知间距圆点板，不把透视映射当作毫米标定。详见[相机文档](camera.md)。
+
+录像任务预留相同任务槽：相机首帧 → 前置录像 → 曝光子进程 → 实际曝光结束后计时 → 后置录像 → FFmpeg 编码 → 历史入库。期间不允许其他硬件任务、设置变更或删除当前记录。取消会终止曝光并保存已有片段，采集失败会中止曝光。模拟路径使用合成相机帧与模拟曝光，仍会调用本机 FFmpeg 编码。
 
 本机开发走独立路径：`control.html → simulate_control.py → image_preview.py / 内存计时状态`，监听 `127.0.0.1:8081`，没有到驱动、工作进程、热点或 `control_data/` 的调用路径。模拟接口沿用同名 HTTP 路径，状态增加 `simulation=true` 和曝光 `remaining` 秒数；页面依据服务注入的模式标识显示明确的模拟文案。详见 [本机模拟预览](local-preview.md)。以下硬件流程不适用于模拟模式。
 
@@ -116,6 +124,11 @@ sequenceDiagram
 | GET | `/` | 共用页面文档与本次服务启动生成的请求令牌；`#projection` / `#settings` 由前端切页，不发送到服务端 |
 | GET | `/api/status` | 当前进程状态、日志、自检结果；实机另提供无凭据的网络意图给系统服务 |
 | GET | `/api/settings` | 标定、默认参数、修订号与存储状态 |
+| GET | `/api/machine` | 只读 CPU、内存、温度、存储和运行时间 |
+| GET | `/api/history`、`/api/history/<id>` | 历史列表与详情 |
+| GET | `/api/history/<id>/image`、`/api/history/<id>/video` | 令牌校验后的图案与可选 MP4 |
+| POST | `/api/history/delete` | 确认删除非运行中记录，连同视频删除 |
+| POST | `/api/camera/vision` | 视觉标定与工件拍照操作，受相机访问权限和任务互斥约束 |
 | POST | `/api/settings` | 校验修订号后保存标定或默认参数；任务运行时拒绝 |
 | GET | `/api/network` | 请求令牌保护，空闲时查询已保存网络 |
 | POST | `/api/network/connect` | 空闲时切换已有 wlan0 客户端网络；实机需显式启用 |
@@ -143,6 +156,8 @@ POST 请求必须带 `X-Control-Token`。令牌由页面提供，不是账户认
 | `control_data/diagnostic.json` | 最近一次自检结果，非实时硬件状态 |
 | `control_data/server.lock` | 网页服务的进程独占锁 |
 | `control_data/settings.json` | 实机标定与默认参数；模拟端使用独立 simulation_data/settings.json |
+| `control_data/vision.json` | 持久视觉映射和有效区域；模拟另存 simulation_data/vision.json |
+| `control_data/history.sqlite3` | 最终图案、配置、任务结果与 MP4；模拟另存 simulation_data/history.sqlite3 |
 | `control_data/network.json` | 实机热点／客户端开关与默认网络 UUID；无密码，模拟仅存内存 |
 | `/run/dlp-network-state.json` | 系统网络服务 v2 心跳，提供已应用修订及实际接口状态 |
 

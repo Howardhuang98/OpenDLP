@@ -62,12 +62,16 @@ def thumbnail(frame):
     raise ValueError('小图超出传输预算')
 
 
-def inspect_frame(frame, purpose, share):
+def inspect_frame(frame, purpose, share, points=None):
     report = dict(width=frame.width, height=frame.height, format='BayerGB8',
                   bytes=frame.width*frame.height)
     if purpose in ('markers', 'board'):
         from camera_geometry import locate
-        report['points'] = locate(frame, purpose)
+        if purpose == 'board' and points is not None:
+            from camera_geometry import manual_board_points
+            report['points'] = manual_board_points(points)
+        else:
+            report['points'] = locate(frame, purpose)
     if share or purpose == 'preview':
         jpeg = thumbnail(frame)
         if share:
@@ -135,7 +139,8 @@ def main():
     start = time.monotonic()
     camera = Camera()
     print('READY', flush=True)
-    while time.monotonic()-start < 130 and select.select([sys.stdin], [], [], 4)[0]:
+    idle = 4
+    while time.monotonic()-start < 300 and select.select([sys.stdin], [], [], idle)[0]:
         line = sys.stdin.readline(2048)
         if not line:
             return
@@ -144,7 +149,13 @@ def main():
         cpu = time.process_time()
         frame = camera.capture(request.get('manual'))
         received = time.monotonic()
-        result = inspect_frame(frame, request['purpose'], request['share'])
+        raw = request['purpose'] in ('vision_dark', 'vision_frame', 'recording')
+        idle = 55 if request['purpose'] == 'vision_dark' else 4
+        if raw:
+            result = dict(device=camera.cam.get_device_serial_number())
+            pixels = frame.tobytes()
+        else:
+            result = inspect_frame(frame, request['purpose'], request['share'], request.get('points'))
         del frame
         if request['purpose'] in ('board','markers'):
             from camera_geometry import analyze
@@ -154,6 +165,10 @@ def main():
                       cpu_ms=round(1000*(time.process_time()-cpu), 1),
                       peak_kib=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)
         print(json.dumps(result), flush=True)
+        if raw:
+            sys.stdout.buffer.write(pixels)
+            sys.stdout.buffer.flush()
+            del pixels
         del result
 
 

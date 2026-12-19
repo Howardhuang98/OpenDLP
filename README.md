@@ -1,14 +1,14 @@
-# OpenDLP · v0.3
+# OpenDLP · v0.4
 
 用于实验室的 Elegoo Mars 4 DLP 网页控制程序。树莓派通过 GPIO、I²C 和 SPI 驱动投影模块，电脑或手机通过浏览器编辑图案、标定尺寸和执行单次曝光。
 
-当前源码版本为 **v0.3**，新增[工业相机模块](docs/camera.md)。版本见 [VERSION](VERSION)，更新内容见 [CHANGELOG.md](CHANGELOG.md)。支持本机模拟。Pi Zero 2 W + Raspberry Pi OS Lite 64 位（Trixie）已实测网页自启动、图像传输和单次投影出光，详见[实机记录](deploy/README.md#本次实机结果)。
+当前版本为 **v0.4**，新增三轮视觉标定、精确尺寸与位置输入，以及曝光前后录像。[下载 Release](https://github.com/Howardhuang98/OpenDLP/releases/tag/v0.4) · [更新记录](CHANGELOG.md)。支持本机模拟。此前 Pi Zero 2 W + Raspberry Pi OS Lite 64 位（Trixie）已实测网页自启动、图像传输和单次投影出光；本版新增视觉与录像流程尚待实机验收，详见[相机说明](docs/camera.md)。
 
 项目现名 **OpenDLP**（原 WISE DLP），GitHub 仓库为 `Howardhuang98/OpenDLP`。v0.2 标签与附件保留原内容。服务名、安装／备份路径和 OTA 包协议保持不变。旧版 OTA 固定了原仓库路径，已安装设备需通过 SSH 部署当前源码以迁移更新源，不能依赖旧地址跳转。
 
 ## 从这里开始
 
-中文 Wiki 源稿见 [使用手册](wiki/Home.md)，包含部署、图案编辑、尺寸标定、网络、更新恢复及故障排查。页面内导航采用 GitHub Wiki 链接格式；发布与维护见 [Wiki 维护](wiki/Wiki-Maintenance.md)。
+在线[中文 Wiki](https://github.com/Howardhuang98/OpenDLP/wiki)包含部署、图案编辑、标定、相机录像、网络和故障排查；源稿保存在 [wiki/](wiki/Home.md)，页面间链接由 GitHub Wiki 解析。发布与维护见 [Wiki 维护](wiki/Wiki-Maintenance.md)。
 
 | 你现在要做什么 | 入口 |
 | --- | --- |
@@ -18,7 +18,8 @@
 | 曝光提示 GPIO busy | [检查 GPIO 7 与 SPI0 CS1](deploy/README.md#gpio-7-冲突) |
 | 让 AI 通过 SSH 部署 | [AI 部署交接与可复制提示词](deploy/AI_DEPLOY.md) |
 | 使用投影、编辑图案 | [网页使用说明](docs/web-control.md) · [图案编辑器](docs/pattern-editor.md) |
-| 手动标定、配置 Wi-Fi | [标定与设置](docs/calibration-settings.md) · [热点维护](docs/concurrent-wifi.md) |
+| 标定尺寸、视觉对位、录制曝光 | [标定与设置](docs/calibration-settings.md) · [工业相机](docs/camera.md) |
+| 配置 Wi-Fi 和热点 | [网络设置](docs/calibration-settings.md#wi-fi) · [热点维护](docs/concurrent-wifi.md) |
 | 从 GitHub 更新软件 | [OTA 启用、发布与恢复](docs/ota.md) |
 | 查看 PCB 和 3D 结构 | [硬件文件与打开方式](hardware/README.md) |
 
@@ -33,7 +34,7 @@ python src/simulate_control.py
 
 打开 `http://127.0.0.1:8081/`；端口占用时使用 `python src/simulate_control.py --port 8082` 并访问对应端口。停止服务按 `Ctrl+C`，不要直接双击 HTML。
 
-模拟模式不连接硬件，不扫描或修改电脑 Wi-Fi，也不执行真实 OTA。标定与默认参数保存在独立的 `src/simulation_data/`，不会自动迁移为实机标定。模拟测试通过不代表硬件可用。
+模拟模式不连接硬件，不修改电脑 Wi-Fi，也不执行真实 OTA。标定与历史保存在独立的 `src/simulation_data/`。演练视觉识别另需 NumPy 和带 ArUco 的 OpenCV；模拟录像另需 PATH 中可用的 FFmpeg/libx264，详见[完整模拟说明](docs/local-preview.md)。
 
 ## 部署到树莓派
 
@@ -55,27 +56,28 @@ python src/simulate_control.py
 
 ## 主要功能
 
-| 功能 | v0.3 源码 |
+| 功能 | v0.4 |
 | --- | --- |
 | 图案编辑 | 2560 × 1440 灰度画布；内置测试图案，导入 PNG、JPEG、BMP、TIFF、WebP、GIF |
-| 变换 | 拖动、旋转、缩放、翻转、反相、阈值、像素定位；允许越界，画布外内容不投影 |
+| 变换 | 图标工具栏、宽高／中心偏移／旋转精确输入，px/mm 自动切换；拖动、方向键移动、缩放、翻转；画布外内容不投影 |
 | 预览与输出 | 像素坐标、参考网格、最终 PNG 导出；编辑后重新确认预览，校验曝光图像与预览一致 |
-| 尺寸标定 | 手动向导：准备 → 测量 → 独立复核 → 保存；X/Y 毫米换算，不需要相机 |
+| 尺寸标定 | 手动尺量向导或已知圆点板自动测量；保存后显示结果与重新标定入口，支持查看基向量 |
 | 曝光 | 单次 0.1–120 秒，按 60 帧/秒换算整数帧；PWM 0–1023，默认 100 |
 | 自检与任务 | 不曝光自检、单任务互斥、停止请求和日志 |
 | 机器状态 | CPU、内存、CPU 温度、存储占用与运行时间，每 5 秒刷新 |
-| [工业相机](docs/camera.md) | 设置页一键预览，默认上限 10 FPS，支持单拍、手动曝光和增益。投影时观察独立设置，默认 0.5 FPS |
+| [工业相机](docs/camera.md) | 设置页预览、单拍、手动曝光和增益；曝光录像默认前后各 5 秒，可从历史播放及下载 MP4 |
+| [视觉对位](docs/camera.md#视觉对位) | 设置 → 标定：白纸 → 三轮自动标定或手动选点 → 查看结果并保存；投影页拍摄静态工件底图并移动图案，视野可放大。有效区外仅提示，实机试验入口默认关闭 |
 | 历史记录 | 自动保存最终图案、曝光／变换参数和标定快照；查看、下载与删除 |
 | 设置 | 默认参数、热点／Wi-Fi 双开关、分别显示实际 IP 和访问地址、搜索与添加网络、选择默认 Wi-Fi |
 | 更新 | GitHub 正式 Release 检查，确认后安装应用更新，保留运行配置并提供恢复机制 |
 
-“投影”页处理图案、曝光与历史记录，“设置”页处理机器状态、标定、网络和更新。切页保留草稿，刷新／关闭会丢失未保存内容。实际曝光前需现场核对图案、参数和 UV 防护；PWM 数值不等于实测光强。
+“投影”页处理图案、曝光与历史记录；“设置”分为曝光、标定、Wi-Fi、固件更新。切页保留草稿，刷新／关闭会丢失未保存内容。实际曝光前需现场核对图案、参数和 UV 防护；PWM 数值不等于实测光强。“固件更新”当前更新应用，不刷写 DLP/FPGA 固件。
 
 ### 历史记录与机器状态
 
 投影页下方展开“历史记录”，查看缩略图、执行时间和结果；点击“查看”可下载原始 2560 × 1440 PNG 和 JSON 配置。每次曝光（包括标定投影）自动保存最终输出图案、秒数、帧数、PWM、图案变换及当时的标定，单纯预览和自检不入库。结果区分进行中、完成、停止、失败和服务重启后的结果未知；不自动删除旧记录。
 
-实机历史保存在 `control_data/history.sqlite3`，CLI 模拟历史保存在 `src/simulation_data/history.sqlite3`，重启仍保留。删除按钮同时删除该记录的图片与配置，需确认，不能删除正在曝光的记录。删除不可撤销，可先下载备份。部署与 OTA 保留整个 `control_data/`；手工备份数据库前先停止服务。新增历史功能不会自动补录以前被覆盖的任务。
+实机历史保存在 `control_data/history.sqlite3`，CLI 模拟历史保存在 `src/simulation_data/history.sqlite3`，重启仍保留。勾选「保存曝光视频」后，录像默认覆盖曝光前后各 5 秒，可在「设置 → 曝光」调整。历史详情支持播放和下载 MP4。删除记录会同时删除图片、配置与录像，不能删除进行中的记录。部署与 OTA 保留整个 `control_data/`；手工备份数据库前先停止服务。新增历史功能不会自动补录以前被覆盖的任务。
 
 设置页“机器状态”显示服务所在设备的实际数据：树莓派读自身状态，模拟服务读当前电脑状态。缺失的传感器显示 `—`；CPU 占用需要两个采样点，首次读取可能暂空。只在设置页可见时查询，每 5 秒刷新，不调用硬件驱动。
 
@@ -87,6 +89,12 @@ flowchart TD
     WEB --> PREVIEW["image_preview.py<br/>预览与最终图像"]
     WEB --> DATA["control_data/<br/>标定、偏好、任务与日志"]
     WEB --> HISTORY["exposure_history.py<br/>图案与配置历史数据库"]
+    WEB --> RECORD["exposure_recording.py<br/>前置录像 → 曝光 → 后置录像 → MP4"]
+    RECORD --> EXP
+    RECORD --> HISTORY
+    RECORD --> CAMERA["camera_process.py / camera_worker.py<br/>Aravis 相机采集"]
+    WEB --> VISION["vision_alignment.py / vision_geometry.py<br/>视觉标定与照片校正"]
+    VISION --> CAMERA
     HISTORY --> DATA
     WEB --> METRICS["machine_status.py<br/>只读系统状态"]
     WEB --> EXP["exposure_worker.py<br/>曝光子进程"]
@@ -126,6 +134,8 @@ flowchart TD
     ├── ota_update.py / simulated_ota.py
     ├── camera_session.py / camera_process.py / camera_worker.py
     ├── camera_geometry.py / simulated_camera.py
+    ├── vision_alignment.py / vision_geometry.py
+    ├── exposure_recording.py
     ├── exposure_worker.py / check_startup.py
     ├── exposure_history.py / machine_status.py
     ├── UV_projector/        底层驱动
@@ -139,10 +149,12 @@ flowchart TD
 
 ## 开发与测试
 
-本机应用测试需 Python、NumPy 和 Pillow；前端测试另需 Node.js。在项目根目录执行：
+本机应用测试需 Python、NumPy 和 Pillow；视觉测试另需带 ArUco 的 OpenCV，录像编码测试需 FFmpeg/libx264，前端测试另需 Node.js。在项目根目录执行：
 
 ```powershell
 python -m unittest discover -s src -p test_camera.py -v
+python -m unittest discover -s src -p test_vision_alignment.py -v
+python -m unittest discover -s src -p test_exposure_recording.py -v
 python -m unittest discover -s src -p test_simulate_control.py -v
 python -m unittest discover -s src -p test_image_preview.py -v
 python -m unittest discover -s src -p test_ota_update.py -v
@@ -162,7 +174,7 @@ python3 -m unittest -v test_controller_startup.py test_exposure_worker.py
 
 ## 边界与安全
 
-- 相机支持预览和工件偏移测量，实机不会自动校正投影图案。本版不包含 Z 轴、切片、多层打印、相机自动标定或曝光剂量标定。
+- 视觉对位校正的是工件照片，由用户手动移动图案；没有自动识别装夹变化、自动启动工件曝光或测量曝光剂量。本版不包含 Z 轴、切片或多层打印。
 - 自检不验证 SPI 图像传输和实际光输出；HTTP 健康检查更不代表硬件安全。
 - 任务耗时包括初始化与传图，不等于发光时长。浏览器关闭、刷新或断网不会主动停止曝光。
 - 手动尺寸标定只建立 X/Y 比例，不修正畸变；更换光路或曝光平面后需重新标定。

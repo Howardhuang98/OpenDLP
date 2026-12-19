@@ -1,5 +1,6 @@
 """LAN DLP console. Uses only stdlib and the project's existing Pillow dependency."""
 import fcntl
+import hashlib
 import io
 import ipaddress
 import json
@@ -25,6 +26,8 @@ from exposure_history import ExposureHistory, history_response, StorageError
 from machine_status import MachineStatus
 from camera_session import CameraSession, local_access, observation_options
 from camera_process import CameraProcess
+from vision_alignment import VisionAlignment
+from exposure_recording import RecordedJob, recording_options
 
 ROOT = Path(__file__).resolve().parent
 DATA = ROOT / 'control_data'
@@ -76,6 +79,9 @@ class ExposureWindow:
     def close(self):
         self.state = 'ended'
         os.close(self.reader)
+        if self.writer is not None:
+            os.close(self.writer)
+            self.writer = None
 
 
 def watch_exposure(worker, window=None):
@@ -86,6 +92,110 @@ def watch_exposure(worker, window=None):
         if process is worker:
             camera.observer = None
             status()  # Persist completion even after the browser is closed.
+
+
+def launch(image, meta, seconds, pwm, signal_window=False, recording=None):
+    """Start one bounded job under the task lock, including calibration targets."""
+    global process, logfile, task_kind, diagnostic, started, stopped, duration
+    image.save(DATA/'pattern.png')
+    job = dict(seconds=seconds, frames=round(seconds*60), pwm=pwm, image=str(DATA/'pattern.png'),
+               image_meta=meta, calibration=settings.public()['calibration'])
+    if recording:
+        job['record'] = recording
+    (DATA/'job.json').write_text(json.dumps(job))
+    if logfile:
+        logfile.close()
+    get_history().begin(image, job)
+    window = None
+    try:
+        logfile = (DATA/'exposure.log').open('w')
+        command = [sys.executable, '-u', str(ROOT/'exposure_worker.py'), str(DATA/'job.json')]
+        if signal_window or recording:
+            window = ExposureWindow()
+            command.append(str(window.writer))
+        def spawn():
+            try:
+                return subprocess.Popen(command, stdout=logfile, stderr=subprocess.STDOUT, cwd=ROOT,
+                                        pass_fds=(window.writer,) if window else ())
+            finally:
+                if window and window.writer is not None:
+                    os.close(window.writer)
+                    window.writer = None
+        process = (RecordedJob(camera.worker, recording, spawn, window.phase, get_history(),
+                               get_history().active_id, seconds) if recording else spawn())
+    except OSError as exc:
+        if window:
+            window.close()
+        get_history().finish('failed', f'启动失败：{exc}')
+        if logfile:
+            logfile.close()
+        logfile = None
+        raise
+    task_kind, diagnostic, started, stopped, duration = 'exposure', None, time.monotonic(), False, job['frames']/60
+    if recording:
+        process.start()
+    threading.Thread(target=watch_exposure, args=(process, window), daemon=True).start()
+    return process, window
+
+
+def vision_acquire(target, manual, options, owned):
+    """An explicit request starts at most one exposure. Never retry or extend it."""
+    worker = camera.worker
+    def authorized():
+        with lock:
+            return bool(owned())
+    try:
+        # Observe the previous capture's thermal cooldown before a new dark frame.
+        if options and options[0] != 'codes':
+            delay = worker.next_frame - time.monotonic()
+            if 0 < delay <= 1:
+                time.sleep(delay)
+        dark = worker.capture(dict(purpose='vision_dark' if options else 'vision_frame', manual=manual),
+                              guard=authorized)
+        if not dark or not dark.get('device'):
+            raise RuntimeError('无法确认相机身份或会话已结束')
+        device = dark['device']
+        if not options:
+            return dark['frame'], device, None
+        stage, seconds, pwm, expected = options
+        if expected and device != expected:
+            raise ValueError('相机已更换，请重新标定')
+        meta = dict(source='vision', stage=stage, canvas=list(target.size),
+                    sha256=hashlib.sha256(target.tobytes()).hexdigest())
+        with lock:
+            state = status()
+            if (not owned() or state['active'] or state['maintenance'] or state['history_error']
+                    or network.configuration_pending() or not worker.running()):
+                raise RuntimeError('设备状态变化，本轮未启动')
+            job, window = launch(target, meta, seconds, pwm, True)
+
+        def phase():
+            with lock:
+                if not owned() or process is not job or stopped or job.poll() is not None:
+                    return 'ended'
+                return window.phase()
+
+        end = time.monotonic()+48
+        while phase() == 'waiting' and time.monotonic() < end:
+            time.sleep(.015)
+        if phase() != 'active':
+            raise RuntimeError('未检测到本轮有效投影窗口')
+        light = worker.capture(dict(purpose='vision_frame', manual=manual), guard=lambda: phase() == 'active')
+        if not light or light['device'] != device or light['camera_settings'] != dark['camera_settings']:
+            raise RuntimeError('未在投影窗口内取得匹配帧，请检查相机曝光时间与同步')
+        try:
+            code = job.wait(timeout=seconds+15)
+        except subprocess.TimeoutExpired as exc:
+            raise RuntimeError('标定投影未正常结束') from exc
+        with lock:
+            if code or stopped or not owned() or status()['history_error']:
+                raise RuntimeError('本轮标定已停止或投影失败')
+        return light['frame'], device, dark['frame']
+    finally:
+        worker.release()
+
+
+vision = VisionAlignment(DATA/'vision.json', acquire=vision_acquire if os.environ.get('DLP_ALLOW_VISION') == '1' else None)
 
 
 def status():
@@ -101,6 +211,10 @@ def status():
         phase = '正在停止'
     if process and not active:
         phase = '已停止' if stopped else ('已完成' if code == 0 else '失败，请查看日志')
+    if isinstance(process, RecordedJob):
+        phase = process.phase
+        if process.error:
+            log += '\n'+process.error
     if task_kind == 'diagnostic':
         phase = '自检中（不曝光）' if active else ('自检已停止' if stopped else '自检完成')
         if not active and process:
@@ -119,6 +233,7 @@ def status():
     if history is not None and history.active_id and not active:
         try:
             history.finish('stopped' if stopped else 'completed' if code == 0 else 'failed',
+                           process.error if isinstance(process, RecordedJob) else
                            '' if stopped or code == 0 else f'曝光进程退出：{code}')
         except (OSError, StorageError) as exc:
             history_error = f'历史结果保存失败：{exc}'
@@ -201,7 +316,7 @@ class Handler(BaseHTTPRequestHandler):
             except PermissionError as exc:
                 return self.send(403, {'error':str(exc)})
             return self.send(200, dict(simulation=False, access=access, active=camera.inflight or camera.worker.running(),
-                                       alignment_enabled=False))
+                                       alignment_enabled=bool(vision.acquire), recording_supported=True))
         elif self.path == '/api/status':
             with lock:
                 self.send(200,status())
@@ -251,7 +366,7 @@ class Handler(BaseHTTPRequestHandler):
             length = int(self.headers.get('Content-Length','0'))
             if self.path.startswith('/api/camera/'):
                 camera_access(self)
-                if not 0 <= length <= 2048:
+                if not 0 <= length <= (16384 if self.path == '/api/camera/vision' else 2048):
                     raise ValueError('相机请求过大')
             if self.path.startswith(('/api/network/', '/api/ota/')):
                 if not 0 <= length <= 4096:
@@ -268,16 +383,26 @@ class Handler(BaseHTTPRequestHandler):
                 def unavailable():
                     return ((process is not None and process.poll() is None) or
                             ota.status()['busy'] or network.configuration_pending())
+                if self.path == '/api/camera/vision':
+                    return self.send(200, vision.dispatch(camera, payload, unavailable, self.client_address[0]))
                 result = camera.dispatch(self.path, payload, unavailable, peer=self.client_address[0])
                 return self.send(200,result)
             if self.path in ('/api/start','/api/preview') and any(key in payload for key in ('alignment','pose','camera','matrix','alignment_id')):
                 raise ValueError('实机自动对位曝光尚未通过验收')
             options = None
+            recording = None
+            if self.path in ('/api/start', '/api/preview') and 'vision_photo' in payload:
+                camera_access(self)
             if self.path == '/api/start' and 'observe' in payload:
                 camera_access(self)
                 options = observation_options(payload)
+            if self.path == '/api/start' and 'record' in payload:
+                camera_access(self)
             with lock:
                 if self.path == '/api/stop':
+                    if 'vision_session' in payload and (not camera.owner or camera.owner != payload['vision_session']
+                                                        or camera.peer != self.client_address[0]):
+                        raise PermissionError('标定会话已结束，未停止其他任务')
                     camera.revoke()
                 elif self.path in ('/api/start','/api/diagnose','/api/settings') or self.path.startswith(('/api/ota/','/api/network/')):
                     if process and process.poll() is None:
@@ -323,6 +448,7 @@ class Handler(BaseHTTPRequestHandler):
                 if self.path == '/api/preview':
                     output = io.BytesIO()
                     image, meta = render_image(payload)
+                    vision.annotate(payload, image, meta, self.client_address[0])
                     image.save(output,format='PNG')
                     self.send(200,output.getvalue(),'image/png', image_meta=meta)
                     return
@@ -361,42 +487,12 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError('PWM 必须为 0–1023')
                 image, meta = render_image(payload)
                 verify_preview(payload, meta)
-                image.save(DATA/'pattern.png')
-                job = dict(seconds=seconds,frames=round(seconds*60),pwm=pwm,image=str(DATA/'pattern.png'),
-                           image_meta=meta, calibration=settings.public()['calibration'])
-                (DATA/'job.json').write_text(json.dumps(job))
-                if logfile:
-                    logfile.close()
-                get_history().begin(image, job)
-                window = None
-                try:
-                    logfile = (DATA/'exposure.log').open('w')
-                    command = [sys.executable,'-u',str(ROOT/'exposure_worker.py'),str(DATA/'job.json')]
-                    if options:
-                        window = ExposureWindow()
-                        command.append(str(window.writer))
-                    process = subprocess.Popen(command, stdout=logfile,stderr=subprocess.STDOUT,cwd=ROOT,
-                                               pass_fds=(window.writer,) if window else ())
-                except OSError as exc:
-                    if window:
-                        window.close()
-                    get_history().finish('failed', f'启动失败：{exc}')
-                    if logfile:
-                        logfile.close()
-                    logfile = None
-                    raise
-                finally:
-                    if window:
-                        os.close(window.writer)
-                task_kind = 'exposure'
-                diagnostic = None
-                started = time.monotonic()
-                stopped = False
-                duration = job['frames']/60
+                vision.verify(payload, image, meta, self.client_address[0])
+                recording = recording_options(payload, settings.public()['defaults'])
+                _, window = launch(image, meta, seconds, pwm, bool(options), recording)
                 result = status()
-                if window and result['active']:
+                if options and window and result['active']:
                     result['observer'] = camera.bind_observer(options, self.client_address[0], window.phase)
-                threading.Thread(target=watch_exposure, args=(process,window), daemon=True).start()
             self.send(200,result)
         except PermissionError as exc:
             self.send(403, {'error': str(exc)})

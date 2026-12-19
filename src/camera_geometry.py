@@ -127,6 +127,15 @@ def board(points, dx, dy):
     return dict(matrix=h.tolist(), check_mm=float(max(error[checks])), max_mm=float(max(error)))
 
 
+def manual_board_points(points):
+    import numpy as np
+    p = np.asarray(points, dtype=float)
+    if (p.shape != (25, 2) or not np.isfinite(p).all() or (p < 0).any()
+            or (p >= [1280, 1024]).any() or len(np.unique(p, axis=0)) != 25):
+        raise ValueError('请按从左到右、从上到下填写 25 个相机像素坐标')
+    return p.tolist()
+
+
 def rigid(design, measured, tolerance):
     import numpy as np
     a,b = np.asarray(design,dtype=float),np.asarray(measured,dtype=float)

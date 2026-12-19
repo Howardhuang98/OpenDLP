@@ -93,7 +93,7 @@ systemctl show dlp-hotspot.service -p LoadState -p ActiveState -p FragmentPath
 
 ```bash
 sudo apt update
-sudo apt install --no-remove python3 python3-numpy python3-pil python3-smbus python3-spidev authbind gpiod
+sudo apt install --no-remove python3 python3-numpy python3-pil python3-smbus python3-spidev authbind gpiod ffmpeg
 /usr/bin/python3 -c 'from importlib.util import find_spec; print(find_spec("RPi.GPIO") if find_spec("RPi") else None)'
 ```
 
@@ -289,6 +289,29 @@ hostname -I
 - 确认标题为 OpenDLP，页面显示服务在线，能打开“投影”和“设置”。升级时检查标定、参数和历史是否保留。
 - 退出 SSH 后刷新，确认仍能访问。`enabled` 表示已设为自启动。下一次获准重启后，再从电脑打开网页确认实际自启动结果。
 - 软件验收至此结束。投影验证需在现场采取紫外光防护、确认可以安全关光后单独安排。不要以重复曝光判断网页是否可用。
+
+## v0.4 相机与录像（可选）
+
+只做普通投影，可以先跳过本节。相机接好后再按需要启用：
+
+| 想使用的功能 | 还需要什么 |
+| --- | --- |
+| 工业相机预览、单拍 | Aravis 0.8、GI、NumPy、Pillow，以及服务用户的 USB 访问权限 |
+| 三轮视觉标定、自动尺寸测量 | 带 `cv2.aruco` 的 OpenCV；实机视觉试验还需管理员显式开启 `DLP_ALLOW_VISION=1` |
+| 保存曝光视频 | FFmpeg 与 libx264 编码器；默认录制曝光前后各 5 秒 |
+
+**在树莓派 SSH 中**检查录像工具，不会启动相机或光源：
+
+```bash
+ffmpeg -version
+ffmpeg -encoders | grep libx264
+```
+
+应能看到 FFmpeg 版本和 `libx264`。未安装时，经管理员确认执行 `sudo apt install --no-remove ffmpeg`。其他相机依赖、局域网访问授权与操作步骤见[相机部署说明](../docs/camera.md#连接)，不要直接把电脑上的 pip 命令照搬到系统 Python。
+
+升级后刷新网页。在「设置 → 曝光」调整前后录像时间；投影页勾选「保存曝光视频」，结束后到历史详情查看 MP4。视觉标定在「设置 → 标定」，工件拍照在投影页相机按钮；底图是单张照片，工件移动后点击「重拍」。
+
+OTA 只换应用文件，不补装这些系统依赖。旧 v0.2 更新源需先通过 SSH 迁移。新增视觉与录像流程已做模拟测试，尚需在实际相机、树莓派与 DLP 上验收。
 
 ## 本次实机结果
 

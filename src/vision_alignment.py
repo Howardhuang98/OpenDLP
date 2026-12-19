@@ -1,0 +1,275 @@
+"""Three separate acquisitions; camera pixels never enter the exposure renderer."""
+import base64
+from datetime import datetime, timezone
+import io
+import json
+import math
+import secrets
+import time
+
+from PIL import Image, ImageChops, ImageDraw
+from camera_session import validate
+from image_preview import CANVAS
+
+STAGES = ('codes', 'squares', 'crosses')
+
+
+def geometry():
+    try:
+        import vision_geometry
+        return vision_geometry
+    except ImportError as exc:
+        raise ValueError('视觉对位需要 NumPy 和带 ArUco 的 OpenCV') from exc
+
+
+def number(value, low, high, label):
+    if type(value) not in (int, float) or not low <= value <= high:
+        raise ValueError(f'{label}应在 {low}–{high} 之间')
+    return value
+
+
+def preview(image):
+    out = io.BytesIO()
+    image.reduce(2).save(out, 'JPEG', quality=90)
+    return base64.b64encode(out.getvalue()).decode('ascii')
+
+
+class VisionAlignment:
+    def __init__(self, path=None, *, simulation=False, acquire=None):
+        self.path, self.simulation, self.acquire = path, simulation, acquire
+        self.saved = self.draft = self.shot = None
+        self.warning = ''
+        if path and path.exists():
+            try:
+                record = json.loads(path.read_text(encoding='utf8'))
+                self.check(record)
+                self.saved = record
+            except (ValueError, TypeError, KeyError, IndexError, OverflowError, OSError) as exc:
+                self.warning = '无法使用原标定，请重新标定：' + str(exc)
+
+    def check(self, r):
+        g = geometry()
+        h = g.np.asarray(r['matrix'], float)
+        if (r['schema'] != 1 or r['simulation'] is not self.simulation or not r['device']
+                or not r['id'] or not isinstance(r['plane'], str) or r['sensor'] != list(g.SENSOR)
+                or r['canvas'] != list(CANVAS) or h.shape != (3, 3) or not g.np.isfinite(h).all()
+                or g.np.linalg.det(h) <= 1e-12
+                or (r.get('method') == 'manual' and (r.get('fit_count', 0) < 4 or r.get('check_count', 0) < 4))
+                or (r.get('method') != 'manual' and (r['codes'] < 4 or r['squares'] < 9 or r['crosses'] < 9))
+                or not 0 <= r['max_px'] <= r['tolerance'] <= 10 or not .01 <= r['tolerance']
+                or not 0 < r['coverage'] <= 100):
+            raise ValueError('标定参数不匹配')
+        poly = r['region']
+        if (not isinstance(poly, list) or not 3 <= len(poly) <= 64
+                or any(not isinstance(p, list) or len(p) != 2 or not 0 <= p[0] < 2560 or not 0 <= p[1] < 1440 for p in poly)
+                or g.area(poly) < 80000 or any(not (0 <= x < 1280 and 0 <= y < 1024)
+                                               for x, y in g.project(h, poly))):
+            raise ValueError('有效区不正确')
+
+    def status(self):
+        public = {k: v for k, v in (self.saved or {}).items() if k != 'device'}
+        return dict(saved=public or None, warning=self.warning, enabled=self.simulation or bool(self.acquire))
+
+    def commit(self, record):
+        if self.path:
+            if record:
+                self.path.parent.mkdir(parents=True, exist_ok=True)
+                tmp = self.path.with_suffix('.tmp')
+                tmp.write_text(json.dumps(record, allow_nan=False), encoding='utf8')
+                tmp.replace(self.path)
+            else:
+                self.path.unlink(missing_ok=True)
+        self.saved, self.shot, self.draft, self.warning = record, None, None, ''
+        return self.status()
+
+    def dispatch(self, camera, data, unavailable, peer=None):
+        action = data.get('action')
+        def owned():
+            return (camera.owner and camera.owner == data.get('session') and camera.peer == peer
+                    and camera.clock() < camera.deadline and camera.share)
+        with camera.lock:
+            if action == 'status':
+                return self.status()
+            if not self.simulation and not self.acquire:
+                raise PermissionError('请先在设备端启用视觉对位')
+            if not owned():
+                raise PermissionError('需要独占相机会话及传图授权')
+            if camera.inflight or unavailable():
+                raise RuntimeError('设备或相机忙，请稍后再试')
+            if action == 'reset' and data.get('confirm') is True:
+                return self.commit(None)
+            if action == 'save':
+                draft = self.draft
+                if not draft or draft['owner'] != camera.owner or draft.get('next') != 'save':
+                    raise ValueError('请先完成三轮验证')
+                self.check(draft['record'])
+                return self.commit(draft['record'])
+            if action not in (*STAGES, 'photo', 'manual-frame', 'manual-fit', 'scale'):
+                raise ValueError('无效的视觉对位操作')
+            if action == 'manual-fit' and (not self.draft or self.draft['owner'] != camera.owner or self.draft.get('next') != 'manual-fit'):
+                raise ValueError('请先拍摄手动标定图')
+            if action in ('codes', 'photo', 'manual-frame'):
+                self.shot = None
+            if action in ('codes', 'manual-frame'):
+                self.draft = None
+            draft = self.draft
+            if action in STAGES[1:] and (not draft or draft['owner'] != camera.owner or draft['next'] != action):
+                raise ValueError('请按顺序重新标定')
+            if action in STAGES[1:]:
+                # Consume each step once; a failed round cannot be replayed as another UV pulse.
+                self.draft = None
+            if action in ('photo', 'scale') and not self.saved:
+                raise ValueError('请先保存视觉标定')
+            camera.inflight = True
+            camera.deadline = camera.clock()+15
+            camera.plane = None
+        try:
+            try:
+                result, pending = self.process(action, data, draft, owned)
+            except (ArithmeticError, RuntimeError, ValueError, OSError):
+                raise
+            except Exception as exc:
+                raise ValueError('无法识别标定图，请检查相机画面与 OpenCV 环境') from exc
+            with camera.lock:
+                if not owned() or unavailable():
+                    raise RuntimeError('标定已取消或相机会话失效')
+                if action == 'photo':
+                    self.shot = (result['photo'], peer, time.monotonic()+600)
+                elif action != 'scale':
+                    self.draft = pending
+                return result
+        finally:
+            with camera.lock:
+                camera.inflight = False
+
+    def process(self, action, data, draft, owned):
+        g = geometry()
+        manual = data.get('manual', {'exposure_ms': 20, 'gain_db': 0})
+        validate(dict(purpose='snapshot', manual=manual))
+        if action == 'manual-fit':
+            r = dict(draft['record'])
+            fit_points = g.point_pairs(data.get('fit_points'))
+            check_points = g.point_pairs(data.get('check_points'))
+            # Separate observations are required; fitting residuals alone are not validation.
+            if any(g.np.linalg.norm(p[:2]-q[:2]) < 1 for p in fit_points for q in check_points):
+                raise ValueError('验证点不能重复拟合点')
+            h = g.fit(fit_points[:, :2], fit_points[:, 2:])
+            region = g.hull(check_points[:, :2])
+            fit_region = g.hull(fit_points[:, :2])
+            if any(g.cv.pointPolygonTest(fit_region, tuple(map(float, p)), False) < 0 for p in region):
+                raise ValueError('验证点应位于拟合点包围的区域内')
+            error = g.np.linalg.norm(g.project(g.np.linalg.inv(h), check_points[:, 2:])-check_points[:, :2], axis=1)
+            r.update(matrix=h.tolist(), region=region.tolist(), footprint=g.overlap(h).tolist(),
+                     max_px=float(error.max()), coverage=round(g.area(region)*100/math.prod(CANVAS), 1),
+                     method='manual', fit_count=len(fit_points), check_count=len(check_points),
+                     correspondences=dict(fit=fit_points.tolist(), check=check_points.tolist()),
+                     created=datetime.now(timezone.utc).isoformat())
+            if r['max_px'] > r['tolerance']:
+                raise ValueError(f"验证误差 {r['max_px']:.3f} px 超出 {r['tolerance']} px")
+            self.check(r)
+            return dict(record={k:v for k,v in r.items() if k != 'device'}), dict(draft, record=r, next='save')
+        if action == 'scale':
+            dx = number(data.get('dx'), .01, 1000, 'X 间距（mm）')
+            dy = number(data.get('dy'), .01, 1000, 'Y 间距（mm）')
+            tolerance = number(data.get('tolerance_percent', 1), .01, 10, '尺寸误差（%）')
+            if self.simulation:
+                frame, device = g.synthetic_board(), 'simulated'
+            else:
+                frame, device, _ = self.acquire(None, manual, None, owned)
+            if device != self.saved['device'] or frame.size != g.SENSOR:
+                raise ValueError('相机与视觉标定不一致')
+            result = g.scale_board(frame, self.saved['matrix'], dx, dy, tolerance)
+            return dict(result, jpeg=preview(frame), plane=self.saved['plane']), None
+        if action == 'photo':
+            r = self.saved
+            if self.simulation:
+                frame, device = g.synthetic(sample=True), 'simulated'
+            else:
+                frame, device, _ = self.acquire(None, manual, None, owned)
+            if device != r['device'] or frame.size != g.SENSOR:
+                raise ValueError('相机与标定时不一致，请重新标定')
+            return dict(self.status(), jpeg=preview(g.rectify(frame, r['matrix'])),
+                        photo=secrets.token_urlsafe(24)), None
+        if action in ('codes', 'manual-frame'):
+            plane = data.get('plane', '曝光平面')
+            if not isinstance(plane, str) or not 1 <= len(plane.strip()) <= 48:
+                raise ValueError('请填写工作面名称（最多 48 字）')
+            draft = dict(owner=data['session'], manual=manual, record=dict(
+                schema=1, simulation=self.simulation, sensor=list(g.SENSOR), canvas=list(CANVAS),
+                id=secrets.token_hex(12), plane=plane.strip(),
+                tolerance=number(data.get('tolerance'), .01, 10, '最大误差（px）')))
+        else:
+            draft = dict(draft, record=dict(draft['record']))
+        r = draft['record']
+        target, points = g.targets('codes' if action == 'manual-frame' else action, draft.get('h'), draft.get('points'))
+        if action == 'manual-frame':
+            for index, (x, y) in enumerate(points):
+                label = Image.new('L', (24, 12), 255)
+                ImageDraw.Draw(label).text((1, 0), str(index), fill=0)
+                target.paste(label.resize((48, 24), Image.Resampling.NEAREST), (x-24, y+72))
+        if self.simulation:
+            frame, device, dark = g.synthetic(target), 'simulated', g.synthetic()
+        else:
+            if data.get('confirm_uv') is not True:
+                raise ValueError('请确认三轮自动标定投影')
+            seconds = number(data.get('seconds'), .1, 3, '单轮时间（秒）')
+            pwm = number(data.get('pwm'), 1, 1023, 'PWM')
+            if type(pwm) is not int:
+                raise ValueError('PWM 必须是整数')
+            if action in ('codes', 'manual-frame'):
+                draft['light'] = (seconds, pwm)
+            elif draft['light'] != (seconds, pwm) or draft['manual'] != manual:
+                raise ValueError('标定参数已改变，请重新确认后开始')
+            frame, device, dark = self.acquire(target, draft['manual'], (action, seconds, pwm, r.get('device')), owned)
+        if not device or r.get('device', device) != device:
+            raise ValueError('相机身份改变，请重新标定')
+        if action == 'manual-frame':
+            if frame.size != g.SENSOR:
+                raise ValueError('相机分辨率不匹配')
+            r['device'] = device
+            return dict(jpeg=preview(frame), targets=[(x-.5, y-.5) for x, y in g.TAGS], sensor=list(g.SENSOR)), dict(draft, next='manual-fit')
+        diff = g.difference(frame, dark)
+        result = dict(stage=action, jpeg=preview(frame))
+        if action == 'codes':
+            r['device'] = device
+            draft['h'], r[action] = g.coarse(diff)
+        else:
+            draft['h'], errors = g.measure(diff, draft['h'], points, action == 'crosses')
+            r[action] = len(points)
+            result['max_px'] = float(errors.max())
+            if action == 'squares':
+                draft['points'] = points
+                r['fit_px'] = result['max_px']
+            else:
+                if not math.isfinite(result['max_px']) or result['max_px'] > r['tolerance']:
+                    raise ValueError(f"验证最大误差 {result['max_px']:.3f} px 超出 {r['tolerance']} px，请重新标定")
+                r.update(matrix=draft['h'].tolist(), region=g.hull(points).tolist(),
+                         footprint=g.overlap(draft['h']).tolist(), max_px=result['max_px'],
+                         coverage=round(g.area(points)*100/math.prod(CANVAS), 1),
+                         created=datetime.now(timezone.utc).isoformat())
+                self.check(r)
+                result['coverage'] = r['coverage']
+                result['record'] = {k:v for k,v in r.items() if k != 'device'}
+        draft['next'] = (*STAGES, 'save')[STAGES.index(action)+1]
+        return dict(result, count=r[action]), draft
+
+    def annotate(self, payload, image, meta, peer=None):
+        if 'vision_photo' in payload:
+            try:
+                self.verify(dict(payload, expected_image_sha256=meta['sha256']), image, meta, peer)
+            except ValueError as exc:
+                meta['vision_error'] = str(exc)
+
+    def verify(self, payload, image, meta, peer=None):
+        if 'vision_photo' not in payload:
+            return
+        if (not self.saved or not self.shot or self.shot[:2] != (payload['vision_photo'], peer)
+                or time.monotonic() >= self.shot[2]):
+            raise ValueError('对位照片已失效，请重新拍摄工件')
+        if not payload.get('expected_image_sha256') or meta['source'] == 'calibration' or not image.getbbox():
+            raise ValueError('请预览非空的对位图案')
+        mask = Image.new('L', CANVAS)
+        ImageDraw.Draw(mask).polygon([tuple(p) for p in self.saved['region']], fill=255)
+        if ImageChops.subtract(image, mask).getbbox():
+            meta['vision_warning'] = '图案超出已验证区域，仍可曝光'
+        meta['vision'] = {key: self.saved[key] for key in ('id', 'max_px')}

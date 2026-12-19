@@ -31,7 +31,7 @@ test('legacy overflow errors preserve dimensions and suggest updating the server
 test('canvas overflow is normal feedback, with no crop opt-in control',()=>{
     assert.ok(!html.includes('id="allow_crop"'));
     assert.ok(!script.match(/flagFields=\[[^\]]*allow_crop/));
-    assert.ok(html.includes('移回即可恢复，原图不会被裁掉'));
+    assert.ok(html.includes('超出画布的部分不投影，移回即可恢复'));
     assert.ok(script.includes("meta.clipped?'预览已更新 · 画布外内容不投影':'预览已更新'"));
     assert.ok(!script.includes("warnings.push('已裁剪"));
 });

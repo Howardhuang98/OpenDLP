@@ -87,6 +87,12 @@ ssh $piTarget
 
 网页能打开，只代表软件已运行；实际投影需要在实验室另外测试。
 
+## v0.4 相机和录像
+
+只做普通投影可跳过相机配置。需要视觉对位时，再检查 Aravis/GI、USB 权限、NumPy 和带 ArUco 的 OpenCV；需要录像时检查 FFmpeg/libx264。新手命令与成功提示见[部署教程的相机章节](https://github.com/Howardhuang98/OpenDLP/blob/v0.4/deploy/README.md#v04-相机与录像可选)。
+
+OTA 不安装这些依赖，不自动开启真实 UV 标定。升级后原标定、默认参数和历史保留，刷新页面后按[相机与录像](Camera)使用。旧 v0.2 更新源需先走 SSH 部署迁移。
+
 ## 遇到问题怎么办？
 
 - **密码输入没反应**：不会显示字符或星号，正常输入后按回车。

@@ -74,19 +74,32 @@ class CameraProcess:
             if len(message)>2048 or p.stdin.write(message) != len(message):
                 raise ValueError('相机请求过大')
             out = bytearray()
-            while not out.endswith(b'\n'):
+            raw = request['purpose'] in ('vision_dark', 'vision_frame', 'recording')
+            def read_chunk(limit):
                 timeout = start+6-time.monotonic()
                 if timeout<=0 or not select.select([p.stdout],[],[],timeout)[0]:
                     raise RuntimeError('相机响应超时')
-                chunk = os.read(p.stdout.fileno(),16384)
-                if not chunk or len(out)+len(chunk)>96000:
+                chunk = os.read(p.stdout.fileno(), min(limit, 16384))
+                if not chunk:
                     raise RuntimeError('相机进程退出或响应异常')
-                out.extend(chunk)
-            report = json.loads(out)
+                return chunk
+            while b'\n' not in out:
+                out.extend(read_chunk(96000-len(out)))
+            header, _, pixels = out.partition(b'\n')
+            report = json.loads(header)
             if 'error' in report:
                 raise ValueError(report['error'])
             check_camera_peak(report['peak_kib'])
-            if request['purpose'] != 'preview':
+            if raw:
+                from PIL import Image
+                # Fixed-size private binary frame for geometry or opted-in recording.
+                while len(pixels) < 1280*1024:
+                    pixels.extend(read_chunk(1280*1024-len(pixels)))
+                if guard is not None and not guard():
+                    self.release()
+                    return None
+                report['frame'] = Image.frombytes('L', (1280, 1024), bytes(pixels))
+            if request['purpose'] not in ('preview', 'vision_dark', 'recording'):
                 self.release()
             focus = guard is None and request['purpose'] == 'preview'
             interval_ms = 1000 if temp >= 70 else (100 if focus else 500)

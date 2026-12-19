@@ -99,11 +99,14 @@ test('dragging stale canvas preserves the original preview failure cause',()=>{
 });
 test('import resets unsafe transforms, enables fit and preserves exposure values',()=>{
     const {context,el}=setup();el('x').value=99;el('invert').checked=true;el('seconds').value=3;
+    vm.runInContext(script.slice(script.indexOf('function resetPrecisionSize('),script.indexOf('function precisionDimensions(')),context);
+    el('size-width').value=300;el('size-height').value=200;
     vm.runInContext(script.slice(script.indexOf('function acceptImport('),script.indexOf("el('file').addEventListener('change'")),context);
     const file={name:'test.tiff',size:42};context.candidate=file;
     vm.runInContext('acceptImport(candidate)',context);
     assert.equal(context.importedFile,file);assert.equal(el('x').value,0);assert.equal(el('source').value,'upload');
     assert.equal(el('fit').checked,true);assert.equal(el('invert').checked,false);assert.equal(el('seconds').value,3);
+    assert.equal(el('size-width').value,'');assert.equal(el('size-height').value,'');assert.equal(context.previewMeta,null);
     context.candidate={name:'too-large.tiff',size:8000001};vm.runInContext('acceptImport(candidate)',context);
     assert.equal(context.importedFile,file);assert.equal(context.previews,1);
 });

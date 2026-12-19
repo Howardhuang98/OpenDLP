@@ -15,6 +15,29 @@ def encoded(im):
 
 
 class EditorTests(unittest.TestCase):
+    def test_exact_dimensions_resize_before_rotation_and_preserve_source(self):
+        payload = dict(source='upload', image=encoded(Image.new('L', (40, 20), 255)),
+                       editor=dict(width=120, height=80, rotation=90, x=17, y=-9))
+        image, meta = render_image(payload)
+        self.assertEqual(meta['source_size'], [40, 20])
+        self.assertEqual(meta['resized_size'], [120, 80])
+        self.assertEqual(meta['transformed_size'], [80, 120])
+        self.assertEqual(meta['origin'], [(2560-80)//2+17, (1440-120)//2-9])
+        self.assertEqual(image.getbbox(), (1257, 651, 1337, 771))
+        verify_preview(dict(payload, expected_image_sha256=meta['sha256']), meta)
+        payload['editor']['width'] = 121
+        _, changed = render_image(payload)
+        with self.assertRaises(ValueError):
+            verify_preview(dict(payload, expected_image_sha256=meta['sha256']), changed)
+
+    def test_exact_dimensions_validate_and_scale(self):
+        for values in (dict(width=20),dict(width=0,height=20),dict(width=1.5,height=20),
+                       dict(width=True,height=20),dict(width=8193,height=20),dict(width=5000,height=5000)):
+            with self.subTest(values=values), self.assertRaises(ValueError):
+                render_image(dict(source='white',editor=values))
+        _, meta = render_image(dict(source='white',editor=dict(width=300,height=100,scale=50)))
+        self.assertEqual(meta['resized_size'], [150,50])
+
     def upload_bytes(self, data):
         return render_image({'image': base64.b64encode(data).decode()})
 

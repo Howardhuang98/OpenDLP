@@ -8,6 +8,12 @@ flowchart TD
     WEB --> IMG[image_preview.py 图案渲染]
     WEB --> SETTINGS[app_settings.py 标定与默认值]
     WEB --> EXP[exposure_worker.py 曝光子进程]
+    WEB --> REC[exposure_recording.py 录像任务]
+    REC --> EXP
+    REC --> CAM[camera_process / camera_worker 相机采集]
+    REC --> HISTORY[exposure_history.py 图案配置与视频]
+    WEB --> VISION[vision_alignment / vision_geometry 标定与照片校正]
+    VISION --> CAM
     WEB --> DIAG[check_startup.py 自检子进程]
     EXP --> DRIVER[UV_projector 底层驱动]
     DIAG --> DRIVER
@@ -30,7 +36,9 @@ flowchart TD
 4. 工作进程初始化控制器，经 SPI 传图，按整数帧执行曝光。
 5. 工作进程清理接口、尝试停止与待机；网页读取结果及日志。
 
-**v0.3**　`exposure_history.py` 在启动进程前保存图案／配置，任务观察器更新结果；`machine_status.py` 只读采集系统指标，不调用投影驱动。
+`exposure_history.py` 在启动进程前保存图案／配置，任务观察器更新结果；`machine_status.py` 只读采集系统指标，不调用投影驱动。
+
+勾选录像后：取得相机首帧 → 前置录像 → 启动曝光子进程 → 从实际曝光结束计时后置录像 → FFmpeg 编码 → 保存 MP4。完整流程占用一个任务槽；停止请求会中止曝光并保存已取得片段。模拟使用同一录像归档流程，但图像和曝光由合成实现替代。
 
 ## 代码入口
 
@@ -41,6 +49,10 @@ flowchart TD
 | `src/image_preview.py` | 解码、灰度、几何变换、最终画布 |
 | `src/calibration_workflow.py` | 标定几何、比例与复核 |
 | `src/app_settings.py` | 设置校验和持久化 |
+| `src/vision_alignment.py`、`vision_geometry.py` | 三轮标定、独立验证、映射保存、照片校正与尺寸测量 |
+| `src/camera_process.py`、`camera_worker.py` | 相机子进程与 Aravis 采集 |
+| `src/exposure_recording.py` | 前后录像、曝光时序、取消与 MP4 编码 |
+| `src/exposure_history.py` | 图案、配置、结果与录像数据库 |
 | `src/network_settings.py`、`network_preferences.py`、`wifi_provision.py` | 网络查询、偏好与凭据提交 |
 | `src/network/` | 系统热点服务 |
 | `src/ota_update.py` | Release 更新与事务恢复 |
@@ -51,11 +63,13 @@ flowchart TD
 
 ## 本机验证
 
-准备 Python、Pillow、NumPy；前端测试另需 Node.js。在根目录运行常用测试：
+准备 Python、Pillow、NumPy；视觉识别另需带 ArUco 的 OpenCV，录像测试需 FFmpeg/libx264，前端测试另需 Node.js。在根目录运行常用测试：
 
 ```powershell
 python -m unittest discover -s src -p test_simulate_control.py -v
 python -m unittest discover -s src -p test_image_preview.py -v
+python -m unittest discover -s src -p test_vision_alignment.py -v
+python -m unittest discover -s src -p test_exposure_recording.py -v
 python -m unittest discover -s src -p test_ota_update.py -v
 python -m unittest discover -s deploy -p test_deploy.py -v
 node --test src/test_control_*.js

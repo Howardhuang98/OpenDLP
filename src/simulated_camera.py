@@ -13,6 +13,9 @@ class SimulatedCamera:
     def running(self):
         return False
 
+    def release(self):
+        pass
+
     def capture(self, request, guard=None):
         if guard is not None and not guard():
             return None
@@ -26,8 +29,15 @@ class SimulatedCamera:
         focus = guard is None and purpose == 'preview'
         report = dict(width=frame.width, height=frame.height, format='模拟灰度', bytes=frame.width*frame.height,
                       simulation=True, interval_ms=100 if focus else 500, camera_settings=settings)
+        if purpose == 'recording':
+            ImageDraw.Draw(frame).text((24, 24), f'SIMULATION {time.monotonic():.1f}', fill=255)
+            return dict(report, frame=frame)
         if purpose in ('board','markers'):
-            report['points'] = locate(frame,purpose)
+            if purpose == 'board' and 'points' in request:
+                from camera_geometry import manual_board_points
+                report['points'] = manual_board_points(request['points'])
+            else:
+                report['points'] = locate(frame,purpose)
             analyze(report,request,'simulation')
         if request['share']:
             report['jpeg'] = jpeg(frame.reduce(2))

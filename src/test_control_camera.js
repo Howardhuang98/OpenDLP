@@ -4,7 +4,7 @@ const fs=require('node:fs');
 const vm=require('node:vm');
 const path=require('node:path');
 const source=fs.readFileSync(path.join(__dirname,'control.html'),'utf8');
-const script=source.slice(source.indexOf('async function initCamera()'),source.lastIndexOf('initialize();'));
+const script=source.slice(source.indexOf('async function initCamera()'),source.indexOf('let settingsCategory='))+'\ninitCamera();';
 
 function setup(hostname='127.0.0.1',allow=false){
     const elements={},events={},requests=[];
@@ -42,7 +42,7 @@ test('LAN permission reveals controls but does not open a session or share pictu
     assert.equal(el('cam-controls').hidden,false);
     assert.equal(el('cam-open').disabled,true);
     assert.equal(el('cam-share').checked,false);
-    assert.match(el('cam-access').textContent,/明文/);
+    assert.equal(el('cam-access').textContent,'局域网相机');
     assert.deepEqual(requests,[{url:'/api/camera/status'}]);
     el('cam-safe').checked=true;
     el('cam-safe').onchange();
@@ -183,28 +183,17 @@ test('live preview takes changed settings only on its next scheduled request',as
     el('cam-close').onclick();
 });
 
-test('UV observation is per job, rate limited and closes without sending a UV command',async()=>{
+test('record choice invalidates confirmation and does not stream camera thumbnails',async()=>{
     const {el,context,requests}=setup();
     context.location.hash='#projection';
     context.busy=true;
-    let delay;
-    context.setTimeout=(fn,ms)=>{delay=ms;};
-    context.post=async(url,data)=>{
-        requests.push({url,data});
-        return {json:async()=>({jpeg:'synthetic',interval_ms:2000})};
-    };
-    el('uv-observe').checked=true;
+    el('uv-record').checked=true;
     el('covered').checked=true;
-    el('uv-observe').onchange();
+    el('uv-record').onchange();
     assert.equal(el('covered').checked,false);
-    context.startObservation('sample');
-    await new Promise(resolve=>setImmediate(resolve));
-    assert.equal(delay,2000);
-    assert.match(el('uv-view-image').src,/synthetic/);
-    el('uv-view-close').onclick();
-    assert.equal(el('uv-view-image').src,undefined);
     assert.equal(context.busy,true);
-    assert.equal(requests.length,2);
-    assert.equal(requests[1].data.close,true);
-    assert.ok(requests.every(r=>r.url==='/api/camera/observe'));
+    assert.equal(requests.length,0);
+    assert.ok(!source.includes('id="uv-view"'));
+    assert.ok(!source.includes("post('/api/camera/observe'"));
+    assert.match(source,/payload\.record=\{enabled:true\}/);
 });
