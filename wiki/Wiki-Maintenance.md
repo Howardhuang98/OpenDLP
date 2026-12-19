@@ -28,4 +28,4 @@ https://github.com/Howardhuang98/OpenDLP.wiki.git
 
 保留未知页面，不使用强制推送或镜像删除。Wiki 推送不应夹带主项目的未提交源码改动，不改 VERSION、不创建标签或 Release。
 
-主项目的 `wiki/` 不属于应用部署包白名单，因此不会安装到树莓派运行目录。`deploy/README.md`、`deploy/AI_DEPLOY.md` 与 `docs/` 保留细节，Wiki 提供面向使用者的导航和流程。
+主项目的 `wiki/` 不属于应用部署包白名单，因此不会安装到树莓派运行目录。`deploy/README.md` 是新手逐步教程，`deploy/ADVANCED.md` 保留系统配置与恢复细节，`deploy/AI_DEPLOY.md` 用于 AI 操作交接；Wiki 提供面向使用者的导航和流程。

@@ -1,6 +1,6 @@
 # OpenDLP · AI + SSH 部署交接
 
-这是未来部署任务的操作边界与顺序。**准备包不等于已部署**。默认目标是现有 Raspberry Pi OS 上的原服务用户 `hao`，安装到该用户的 `~/dlp-test`，HTTP 80。不要把电脑的模拟服务当作树莓派。
+这是未来部署任务的操作边界与顺序。新手请先读 [部署教程](README.md)，执行者另读 [完整配置与恢复参考](ADVANCED.md)。**准备包不等于已部署**。使用设备原有的普通服务账号（原 SD 卡示例为 `hao`，不是通用默认账号），安装到该用户的 `~/dlp-test`，HTTP 80。不要把电脑的模拟服务当作树莓派。
 
 当前发布仓库为 `Howardhuang98/OpenDLP`。执行更名迁移时使用当前源码打包并 SSH 部署，原 v0.2 Release 附件仍内置旧仓库路径，不能完成此次 OTA 更新源迁移。保留来源校验，不通过接受任意仓库／下载地址绕过。
 
@@ -10,7 +10,7 @@
 
 可直接复制，并填写地址：
 
-> 请通过 SSH 将本项目 OpenDLP 部署到 `<树莓派IP>`，用户 `<hao>`。先完整阅读 `deploy/AI_DEPLOY.md` 和 `deploy/README.md`，检查目标身份、连接恢复方式和旧服务，先报告检查结果。使用 `deploy/package.py` 制作当前工作区部署包、核对两端 SHA-256，按 check → install → verify 执行。保留标定、Wi-Fi 配置、日志与已有服务环境变量。不要曝光、运行硬件自检、重启树莓派、修改密码、放宽 sudo/polkit/firewall 或更改网络配置。需要安装软件、授权 80 端口或重启热点时，先说明风险让我确认；缺少权限、任务运行、状态不明或 SSH 主机身份不符就停止。确认现场关光、进入维护窗口后才安装。部署后报告备份 ID、实际访问地址、验证项及未验证项；失败不要盲目重试或删备份。
+> 请通过 SSH 将本项目 OpenDLP 部署到我提供的树莓派地址，使用原有服务账号。先完整阅读 `deploy/AI_DEPLOY.md`、`deploy/README.md` 和 `deploy/ADVANCED.md`，检查目标身份、连接恢复方式和旧服务，先报告检查结果。使用 `deploy/package.py` 制作当前工作区部署包、核对两端 SHA-256，按 check → install → verify 执行。保留标定、Wi-Fi 配置、历史记录、日志与已有服务环境变量。不要曝光、运行硬件自检、重启树莓派、修改密码、放宽 sudo/polkit/firewall 或更改网络配置。需要安装软件、授权 80 端口或重启热点时，先说明风险让我确认；缺少权限、任务运行、状态不明或 SSH 主机身份不符就停止。确认现场关光、进入维护窗口后才安装。部署后报告备份 ID、实际访问地址、验证项及未验证项；失败不要盲目重试或删备份。
 
 ## 1. 连接与安全边界
 
@@ -35,7 +35,7 @@ python deploy/package.py --output .temp/wise-dlp-release.zip
 
 ## 3. 上传并核对
 
-以下是模板，先替换目标和此次新建目录，不要原样粘贴尖括号占位符。可直接按提示填写的 PowerShell 上传命令见 [部署教程第 4 节](README.md#4-上传与校验)。不要向现有运行目录直接 SCP。
+以下是模板，先替换目标和此次新建目录，不要原样粘贴尖括号占位符。可直接按提示填写的 PowerShell 上传命令见 [完整参考：上传与校验](ADVANCED.md#4-上传与校验)。不要向现有运行目录直接 SCP。
 
 ```powershell
 ssh hao@<树莓派IP> 'mktemp -d /home/hao/wise-stage.XXXXXXXX'
@@ -59,7 +59,7 @@ python3 deploy/wise_deploy.py --help
 
 ## 4. 依赖和权限（单独审批）
 
-按 `deploy/README.md` 检查 Python 依赖、GPIO/I²C/SPI 权限、authbind 80 授权、用户 linger 及已有服务。脚本不安装软件。需要变更时先说明并取得确认，再使用文档中的最小变更；不得新增 NOPASSWD、全局 Python capability 或全局低端口放行。
+按 `deploy/ADVANCED.md` 第 2 节检查 Python 依赖、GPIO/I²C/SPI 权限、authbind 80 授权、用户 linger 及已有服务。脚本不安装软件。需要变更时先说明并取得确认，再使用文档中的最小变更；不得新增 NOPASSWD、全局 Python capability 或全局低端口放行。
 
 Wi-Fi 的 `DLP_ALLOW_WIFI_SWITCH=1`、NetworkManager 权限和 DBus 依赖沿用已有配置，不自动开启。首次创建热点也是单独授权操作，见 `docs/concurrent-wifi.md`。没有系统热点服务时只部署网页，不宣称热点已配置。
 
