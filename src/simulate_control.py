@@ -16,6 +16,8 @@ from app_settings import Settings, SimulatedNetwork
 from simulated_ota import SimulatedOTA
 from exposure_history import ExposureHistory, history_response, StorageError
 from machine_status import MachineStatus
+from camera_session import CameraSession, local_access, observation_options
+from simulated_camera import SimulatedCamera
 
 ROOT = Path(__file__).resolve().parent
 MAX_BODY = 12000000
@@ -155,6 +157,10 @@ class Handler(BaseHTTPRequestHandler):
             html = html.replace('__TOKEN__', self.server.simulation.token)
             html = html.replace('data-mode="hardware"', 'data-mode="simulation"')
             self.send(200, html, 'text/html; charset=utf-8')
+        elif self.path == '/api/camera/status':
+            if self.headers.get('X-Control-Token') != self.server.simulation.token:
+                return self.send(403, {'error':'请刷新页面后重试'})
+            return self.send(200,dict(simulation=True,active=self.server.camera.inflight,alignment_enabled=False))
         elif self.path == '/api/status':
             with self.server.simulation.lock:
                 self.send(200, dict(self.server.simulation.status(), ota=self.server.ota.status(),
@@ -201,6 +207,8 @@ class Handler(BaseHTTPRequestHandler):
         # Windows socket with unread body bytes can reset the error response.
         try:
             length = int(self.headers.get('Content-Length', '0'))
+            if self.path.startswith('/api/camera/') and length > 2048:
+                raise ValueError('相机请求过大')
             if not 0 <= length <= MAX_BODY:
                 raise ValueError('上传内容过大（上限 12 MB）')
             self.connection.settimeout(5)
@@ -213,7 +221,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.headers.get('X-Control-Token') != sim.token:
             self.send(403, {'error': '请刷新页面后重试'})
             return
-        if self.path not in ('/api/preview', '/api/start', '/api/diagnose', '/api/stop', '/api/settings', '/api/network/connect', '/api/network/add', '/api/network/scan', '/api/network/configure', '/api/ota/check', '/api/ota/install', '/api/history/delete'):
+        if self.path not in ('/api/camera/observe','/api/camera/session','/api/camera/capture','/api/camera/demo','/api/preview', '/api/start', '/api/diagnose', '/api/stop', '/api/settings', '/api/network/connect', '/api/network/add', '/api/network/scan', '/api/network/configure', '/api/ota/check', '/api/ota/install', '/api/history/delete'):
             self.send(404, {'error': 'Not found'})
             return
         try:
@@ -222,7 +230,20 @@ class Handler(BaseHTTPRequestHandler):
             payload = json.loads(body or b'{}')
             if not isinstance(payload, dict):
                 raise ValueError('请求必须是 JSON 对象')
+            if self.path.startswith('/api/camera/'):
+                local_access(self)
+                if self.path == '/api/camera/observe':
+                    return self.send(200, self.server.camera.observe(payload, self.client_address[0]))
+                result = self.server.camera.dispatch(self.path,payload,
+                    lambda: sim.status()['active'] or self.server.ota.status()['busy'])
+                return self.send(200,result)
             with sim.lock:
+                if self.path == '/api/stop':
+                    self.server.camera.revoke()
+                elif self.path not in ('/api/preview','/api/history/delete'):
+                    if sim.status()['active']:
+                        raise RuntimeError('已有模拟任务正在运行')
+                    self.server.camera.before_task()
                 if self.path not in ('/api/stop', '/api/preview') and self.server.ota.status()['busy']:
                     raise RuntimeError('模拟 OTA 维护中，暂时禁止曝光和修改设置')
                 if self.path == '/api/history/delete':
@@ -258,7 +279,20 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     kind = 'diagnostic' if self.path == '/api/diagnose' else 'exposure'
                     sim.calibration = self.server.settings.public()['calibration']
-                    self.send(200, sim.start(kind, payload))
+                    options = observation_options(payload) if kind == 'exposure' else None
+                    result = sim.start(kind, payload)
+                    if options:
+                        def phase():
+                            state = sim.status()
+                            if not state['active'] or state['phase']=='模拟清理':
+                                return 'ended'
+                            return 'active' if state['phase']=='模拟曝光中' else 'waiting'
+                        result['observer'] = self.server.camera.bind_observer(options, self.client_address[0], phase)
+                    self.send(200, result)
+        except PermissionError as exc:
+            self.send(403, {'error': str(exc)})
+        except ImportError:
+            self.send(400, {'error':'相机几何模拟需要安装 NumPy'})
         except RuntimeError as exc:
             self.send(409, {'error': str(exc)})
         except (ValueError, TypeError, OverflowError, OSError, StorageError, Image.DecompressionBombError) as exc:
@@ -293,6 +327,7 @@ def make_server(port=8081, simulation=None, settings_path=None, history_path=Non
         raise
     server.simulation.history = server.history
     server.metrics = MachineStatus(ROOT)
+    server.camera = CameraSession(server.simulation.lock, SimulatedCamera())
     return server
 
 

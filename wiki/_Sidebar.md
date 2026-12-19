@@ -7,7 +7,7 @@
 - [手动尺寸标定](Calibration)
 - [网络与访问](Network)
 - [更新与恢复](Updates)
-- [数据与机器状态（待发布）](Data-and-Status)
+- [数据与机器状态](Data-and-Status)
 - [故障排查](Troubleshooting)
 - [架构与开发](Architecture)
 - [Wiki 维护](Wiki-Maintenance)

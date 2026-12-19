@@ -61,4 +61,4 @@ OTA 事务位于 `~/.local/state/wise-dlp/ota/<事务ID>/`，与 SSH 部署备�
 
 正式 OTA 需要同一 Release 中的 `wise-dlp-update.zip` 与 `wise-dlp-update.zip.sha256`，不能用 GitHub 自动生成的 Source code ZIP 替代。包协议 `WISE DLP` 与旧命名为兼容字段，不应仅为改名而替换。
 
-本次 Wiki 工作不创建 Release、不改变版本号，也不重打 v0.2 附件。
+v0.3 源码标签与 OTA 发布分别管理。保留 v0.2 原有附件。

@@ -1,12 +1,14 @@
 """LAN DLP console. Uses only stdlib and the project's existing Pillow dependency."""
 import fcntl
 import io
+import ipaddress
 import json
 import math
 import os
 from pathlib import Path
 import secrets
 import signal
+import socket
 import ssl
 import subprocess
 import sys
@@ -21,6 +23,8 @@ from network_preferences import NetworkPreferences
 from ota_update import Updater, installed_version
 from exposure_history import ExposureHistory, history_response, StorageError
 from machine_status import MachineStatus
+from camera_session import CameraSession, local_access, observation_options
+from camera_process import CameraProcess
 
 ROOT = Path(__file__).resolve().parent
 DATA = ROOT / 'control_data'
@@ -28,6 +32,7 @@ DATA.mkdir(exist_ok=True)
 Image.MAX_IMAGE_PIXELS = 16000000
 TOKEN = secrets.token_urlsafe(32)
 lock = threading.Lock()
+camera = CameraSession(lock, CameraProcess())
 process = None
 logfile = None
 started = 0
@@ -50,10 +55,36 @@ def get_history():
     return history
 
 
-def watch_exposure(worker):
+class ExposureWindow:
+    """One read-only, non-blocking signal channel for a single projection."""
+    def __init__(self):
+        self.reader, self.writer = os.pipe()
+        os.set_blocking(self.reader, False)
+        os.set_blocking(self.writer, False)
+        self.state = 'waiting'
+
+    def phase(self):
+        if self.state == 'ended':
+            return self.state
+        try:
+            events = os.read(self.reader, 8)
+        except BlockingIOError:
+            return self.state
+        self.state = 'active' if events == b'H' else 'ended'
+        return self.state
+
+    def close(self):
+        self.state = 'ended'
+        os.close(self.reader)
+
+
+def watch_exposure(worker, window=None):
     worker.wait()
     with lock:
+        if window is not None:
+            window.close()
         if process is worker:
+            camera.observer = None
             status()  # Persist completion even after the browser is closed.
 
 
@@ -99,6 +130,37 @@ def status():
                 history_error=history_error)
 
 
+PRIVATE_LANS = tuple(ipaddress.IPv4Network(block) for block in
+                     ('10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16'))
+
+
+def camera_access(handler):
+    """Opt in per installation. Never infer client identity from proxy headers."""
+    peer = handler.client_address[0]
+    authority = handler.headers.get('Host', '').lower()
+    origin = handler.headers.get('Origin')
+    scheme = 'https' if handler.credentials_encrypted() else 'http'
+    if origin is not None and origin.lower() != f'{scheme}://{authority}':
+        raise PermissionError('请通过同一控制台页面访问相机')
+    if peer == '127.0.0.1':
+        local_access(handler)
+        return 'local'
+    try:
+        network = ipaddress.IPv4Network((DATA/'camera-lan.txt').read_text(encoding='ascii').strip())
+        local_ip, port = handler.connection.getsockname()[:2]
+        hostname = socket.gethostname().lower().partition('.')[0]
+        host, _, suffix = authority.partition(':')
+        if (any(network.subnet_of(block) for block in PRIVATE_LANS)
+                and ipaddress.IPv4Address(peer) in network
+                and ipaddress.IPv4Address(local_ip) in network
+                and host in (local_ip, hostname, hostname+'.local')
+                and (not suffix or suffix == str(port))):
+            return 'lan'
+    except (OSError, ValueError):
+        pass
+    raise PermissionError('当前网络未开放相机，请使用已授权的局域网地址或 SSH 本地转发')
+
+
 class Handler(BaseHTTPRequestHandler):
     timeout = 10
 
@@ -131,6 +193,15 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == '/':
             self.send(200,(ROOT/'control.html').read_text(encoding='utf-8').replace('__TOKEN__',TOKEN),'text/html; charset=utf-8')
+        elif self.path == '/api/camera/status':
+            if self.headers.get('X-Control-Token') != TOKEN:
+                return self.send(403, {'error':'请刷新页面后重试'})
+            try:
+                access = camera_access(self)
+            except PermissionError as exc:
+                return self.send(403, {'error':str(exc)})
+            return self.send(200, dict(simulation=False, access=access, active=camera.inflight or camera.worker.running(),
+                                       alignment_enabled=False))
         elif self.path == '/api/status':
             with lock:
                 self.send(200,status())
@@ -178,6 +249,10 @@ class Handler(BaseHTTPRequestHandler):
             return
         try:
             length = int(self.headers.get('Content-Length','0'))
+            if self.path.startswith('/api/camera/'):
+                camera_access(self)
+                if not 0 <= length <= 2048:
+                    raise ValueError('相机请求过大')
             if self.path.startswith(('/api/network/', '/api/ota/')):
                 if not 0 <= length <= 4096:
                     raise ValueError('新增网络请求过大')
@@ -186,7 +261,28 @@ class Handler(BaseHTTPRequestHandler):
             payload = json.loads(self.rfile.read(length) or b'{}')
             if not isinstance(payload, dict):
                 raise ValueError('请求必须为 JSON 对象')
+            if self.path == '/api/camera/observe':
+                result = camera.observe(payload, self.client_address[0])
+                return self.send(200, result)
+            if self.path.startswith('/api/camera/'):
+                def unavailable():
+                    return ((process is not None and process.poll() is None) or
+                            ota.status()['busy'] or network.configuration_pending())
+                result = camera.dispatch(self.path, payload, unavailable, peer=self.client_address[0])
+                return self.send(200,result)
+            if self.path in ('/api/start','/api/preview') and any(key in payload for key in ('alignment','pose','camera','matrix','alignment_id')):
+                raise ValueError('实机自动对位曝光尚未通过验收')
+            options = None
+            if self.path == '/api/start' and 'observe' in payload:
+                camera_access(self)
+                options = observation_options(payload)
             with lock:
+                if self.path == '/api/stop':
+                    camera.revoke()
+                elif self.path in ('/api/start','/api/diagnose','/api/settings') or self.path.startswith(('/api/ota/','/api/network/')):
+                    if process and process.poll() is None:
+                        raise RuntimeError('已有任务正在运行')
+                    camera.before_task()
                 if self.path not in ('/api/stop', '/api/preview') and ota.status()['busy']:
                     raise RuntimeError('OTA 更新维护中，暂时禁止曝光和修改设置；若长期无进展，请通过 SSH 检查')
                 if self.path == '/api/history/delete':
@@ -272,23 +368,36 @@ class Handler(BaseHTTPRequestHandler):
                 if logfile:
                     logfile.close()
                 get_history().begin(image, job)
+                window = None
                 try:
                     logfile = (DATA/'exposure.log').open('w')
-                    process = subprocess.Popen([sys.executable,'-u',str(ROOT/'exposure_worker.py'),str(DATA/'job.json')],
-                                               stdout=logfile,stderr=subprocess.STDOUT,cwd=ROOT)
+                    command = [sys.executable,'-u',str(ROOT/'exposure_worker.py'),str(DATA/'job.json')]
+                    if options:
+                        window = ExposureWindow()
+                        command.append(str(window.writer))
+                    process = subprocess.Popen(command, stdout=logfile,stderr=subprocess.STDOUT,cwd=ROOT,
+                                               pass_fds=(window.writer,) if window else ())
                 except OSError as exc:
+                    if window:
+                        window.close()
                     get_history().finish('failed', f'启动失败：{exc}')
                     if logfile:
                         logfile.close()
                     logfile = None
                     raise
+                finally:
+                    if window:
+                        os.close(window.writer)
                 task_kind = 'exposure'
                 diagnostic = None
                 started = time.monotonic()
                 stopped = False
                 duration = job['frames']/60
-                threading.Thread(target=watch_exposure, args=(process,), daemon=True).start()
-                self.send(200,status())
+                result = status()
+                if window and result['active']:
+                    result['observer'] = camera.bind_observer(options, self.client_address[0], window.phase)
+                threading.Thread(target=watch_exposure, args=(process,window), daemon=True).start()
+            self.send(200,result)
         except PermissionError as exc:
             self.send(403, {'error': str(exc)})
         except RuntimeError as exc:
@@ -304,6 +413,7 @@ def shutdown(signum, frame):
             process.wait(timeout=12)
         except subprocess.TimeoutExpired:
             process.kill()
+    camera.worker.release()
     raise SystemExit(0)
 
 

@@ -58,7 +58,7 @@ class StartupTests(unittest.TestCase):
         self.gpio.output.assert_called_with(5, 0)
 
     def test_stuck_i2c_includes_last_error(self):
-        self.bus.read_i2c_block_data.side_effect = OSError(errno.EREMOTEIO, 'no response')
+        self.bus.read_i2c_block_data.side_effect = OSError(getattr(errno, 'EREMOTEIO', errno.EIO), 'no response')
         with self.assertRaisesRegex(TimeoutError, 'last I2C error:.*no response'):
             self.start(startup_timeout=0.2)
         self.gpio.output.assert_called_with(5, 0)

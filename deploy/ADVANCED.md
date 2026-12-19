@@ -2,7 +2,7 @@
 
 第一次部署请先读 [新手部署教程](README.md)。本页保留完整系统配置、旧版本迁移、网络权限及回退细节，供维护人员与部署 AI 查阅。
 
-适用版本：v0.2。以下流程用于现有树莓派上的首次安装、v0.1 升级及后续 SSH 更新，不是烧录新 SD 卡的教程。**准备好安装包不等于已经部署。**
+适用于 v0.3。新卡从[烧录与首次登录](README.md#烧录系统)开始。本文补充手工上传、旧版升级、服务维护与恢复步骤。**准备好安装包不等于已经部署。**
 
 OpenDLP 为新的项目名称。已发布的 v0.2 附件仍显示原 WISE DLP；按当前源码部署才会显示 OpenDLP。部署脚本 `wise_deploy.py`、systemd 服务及其 Description、安装／备份目录和 OTA 协议沿用原标识，不要手工改名，否则可能影响现有设备更新或恢复。
 
@@ -42,18 +42,14 @@ systemctl status dlp-hotspot.service --no-pager
 
 ### 依赖与设备接口
 
-```bash
-sudo apt update
-sudo apt install python3 python3-numpy python3-pil python3-rpi.gpio python3-smbus python3-spidev authbind
-sudo raspi-config nonint do_i2c 0
-sudo raspi-config nonint do_spi 0
-sudo usermod -aG gpio,i2c,spi "$USER"
-sudo loginctl enable-linger "$USER"
-```
+按[首次系统准备](README.md#首次系统准备)的顺序操作。先检查，再补缺项。原有 `python3-rpi-lgpio` 已能提供 `RPi.GPIO` 时保留它。不要为解决片选占用而切换 GPIO 后端。系统包安装到树莓派的 `/usr/bin/python3` 环境。
 
-检查 `/boot/firmware/config.txt` 中 I²C/SPI 已启用。在 `/boot/firmware/cmdline.txt` 的**原有单行**中加入 `spidev.bufsiz=65536`；已有时不重复添加，不覆盖其他启动参数。旧系统文件可能位于 `/boot/`。接口和启动参数调整后安排经确认的重启；组权限需重新登录／重启生效。
+1. 启用接口前备份当前卡的 `config.txt` 和 `cmdline.txt`，记下目录。采用 `/boot/firmware/` 路径的系统先核对 `findmnt /boot/firmware`。旧系统文件可能在 `/boot/`，切勿混写两套路径。
+2. 核对 GPIO、I²C、SPI 组权限和用户常驻。标准板用 BCM 7 读取 `SPI_RDY`，BCM 8 作为 CS0。确认没有其他设备使用 CS1 或配置冲突后，在 `config.txt` 的全局 `[all]` 段设置 `dtoverlay=spi0-1cs,cs0_pin=8`。保留硬件 SPI 和 I²C。
+3. 在 `cmdline.txt` 原有单行加入一次 `spidev.bufsiz=65536`。不要从镜像或别的卡复制根分区标识。首次扩容后若看到不同标识，用 `findmnt -no SOURCE /`、`lsblk -o NAME,PARTUUID,SIZE` 对照当前卡的启动文件，未核对前不改写。
+4. 完成下方端口授权后，在获准的维护窗口统一重启。重新检查 `/dev/i2c-1`、`/dev/spidev0.0`、`/sys/module/spidev/parameters/bufsiz` 和 `gpioinfo`。设备 0 存在时仍可能有片选冲突，见[GPIO 7 冲突](README.md#gpio-7-冲突)。
 
-`enable-linger` 让用户服务在未登录 SSH 时仍能运行。安装依赖应使用系统 `/usr/bin/python3`，不要只把依赖装进电脑或虚拟环境。
+如果修改后无法启动，先断电，使用读卡器核对同一张卡的启动分区，结合本地控制台或可读取 Linux 分区的恢复环境取回原备份。只恢复本次改动且已核对匹配的启动文件。若需要离机恢复，修改前把备份另存到受控电脑。应用回退不恢复启动文件。
 
 ### HTTP 80 端口授权
 
@@ -77,12 +73,14 @@ test -x /etc/authbind/byport/80 && echo '当前用户具备 80 端口授权'
 
 `authbind` 是用户级端口授权，不是只授权某个脚本。不要将网页改为 root、给 Python 设置全局 capability，或放开所有低端口。标准服务通过 `/usr/bin/authbind /usr/bin/python3` 启动；不成功时不会自动改回 8080。
 
-## 3. 准备安装包（电脑 PowerShell）
+## 3. 准备安装包
+
+通常使用[自动暂存](README.md#3-打包上传并核对)，Mac 和 Windows 都支持。成功后在树莓派进入 `STAGE OK` 输出的完整目录，再执行第 5 节。下列第 3、4 节供手工传输或固定版本维护使用，勿重复解压。
 
 两种来源选一种，不混用版本：
 
 - **固定 v0.2 发布包**：从本项目 `Howardhuang98/OpenDLP` 的 v0.2 Release 下载 `wise-dlp-update.zip` 与 `wise-dlp-update.zip.sha256`，核对两者匹配。该 ZIP 也包含 SSH 部署工具。GitHub 自动生成的 Source code ZIP 不是校验部署包。
-- **审核过的当前工作区**：在项目根目录执行下方打包命令。包包含当前磁盘内容，未提交改动也可能进入包；先审阅，不把它误认为固定标签源码。
+- **审核过的当前工作区（Windows PowerShell）**：在项目根目录执行下方打包命令。包包含当前磁盘内容，未提交改动也可能进入包；先审阅，不把它误认为固定标签源码。
 
 ```powershell
 $deployBundle = ".temp/wise-dlp-$(Get-Date -Format yyyyMMdd-HHmmss).zip"
@@ -96,6 +94,23 @@ Get-FileHash -Algorithm SHA256 $deployBundle
 如果使用下载附件，把下面上传流程的 `$deployBundle` 设为实际下载的 ZIP 完整路径。发布包固定对应 v0.2 标签；`main` 上的教程可能有后续修订，不能因此覆盖同一标签的发布附件。
 
 ## 4. 上传与校验
+
+**macOS 终端**　若尚未打包，在项目根目录运行以下命令。先按[第 2 步](README.md#2-连接并确认身份)设置并核对 `piTarget`。手动上传固定包时将 `deployBundle` 指向已核对来源的 ZIP，跳过打包命令。
+
+```bash
+deployBundle=".temp/opendlp-$(date +%Y%m%d-%H%M%S).zip"
+python3 deploy/package.py --output "$deployBundle"
+shasum -a 256 "$deployBundle"
+```
+
+确认上一步成功后执行下列命令，保留上传目录和校验值。随后跳到本节的树莓派 Bash 部分。
+
+```bash
+piStage=$(ssh "$piTarget" 'mktemp -d "$HOME/wise-stage.XXXXXXXX"') &&
+printf '%s\n' "$piStage" | grep -Ex '/home/[a-zA-Z0-9_-]+/wise-stage\.[a-zA-Z0-9]{8}' &&
+scp "$deployBundle" "${piTarget}:${piStage}/release.zip" &&
+ssh "$piTarget"
+```
 
 **电脑 PowerShell**：按提示填写实际账号和 IP，不使用尖括号占位符。SSH 登录提示的主机身份须自行确认。
 
@@ -142,7 +157,9 @@ python3 deploy/wise_deploy.py check
 
 `sudo -v` 由用户在 SSH 终端输入密码，脚本仅调用已有授权下的 `sudo -n`。即使没有热点，检查端口归属也需要该授权；不能新增 NOPASSWD 绕过。`check` 核对身份、布局、依赖、设备访问、linger、端口授权、清单、服务归属和任务状态，不发出曝光／自检命令。
 
-只有输出 `CHECK OK` 且退出码为 0 才继续。遇到权限不足、端口被其他程序占用、状态不明或 OTA 维护中，先解决原因，不强制安装。
+当前源码还读取正在使用的 SPI 缓冲区，低于 65536 或无法读取时停止。用 `gpioinfo` 查询 GPIO 7 的所有者，不申请引脚。识别到 CS1、其他占用或输出模式时停止。出现 `ownership unverified` 时先核对工具、权限和引脚名称，不要把未知状态当作空闲。
+
+只有输出 `CHECK OK`、退出码为 0 且没有未处理的警告才继续。遇到权限不足、端口被其他程序占用、状态不明或 OTA 维护中，先解决原因，不强制安装。
 
 ### 在维护窗口安装
 
@@ -189,7 +206,7 @@ curl --fail --silent --show-error -o /dev/null -w '%{http_code}\n' http://127.0.
 hostname -I
 ```
 
-安装 v0.2 时版本应为 `v0.2`、页面返回 200、验证报告 `HTTP 80: OK`。`hostname -I` 可能返回多个地址，按局域网／热点接口选择实际 IP。
+安装当前源码时版本应为 `v0.3`、页面返回 200、验证报告 `HTTP 80: OK`。`hostname -I` 可能返回多个地址，按局域网／热点接口选择实际 IP。
 
 **客户端浏览器**：
 
@@ -261,7 +278,7 @@ systemctl --user restart dlp-control.service
 保存浏览器草稿再刷新，获取新的请求令牌。
 
 - **Wi-Fi**：设置 → 搜索 Wi-Fi → 选择网络、填密码 → 添加并连接 → 刷新确认 IP；需要默认连接时再“设为默认”。提交成功不等于已联网。暂不支持企业／802.1X 认证和门户网页登录。切换或关闭网络可能立刻断线，没有自动回退。
-- **OTA**：设置 → 软件更新 → 检查更新 → 确认安装。固定抓取本项目 GitHub 正式 Release 的 ZIP 和校验附件，不跟随 `main`，不定时检查、不自动安装。同为 v0.2 显示无新版本是正常的，需等待更高版本。
+- **OTA**：设置 → 软件更新 → 检查更新 → 确认安装。固定抓取本项目 GitHub 正式 Release 的 ZIP 和校验附件，不跟随 `main`，不定时检查、不自动安装。只有正式发布的版本高于已安装版本时才可升级。
 - OTA 仅更新兼容应用代码，不安装系统依赖、不修改系统服务／热点组件。基线不匹配时走 SSH，不手工伪造 `ota-system.json`。
 
 HTTP 可直接提交 Wi-Fi 密码，但传输不加密；网页无账户认证，任何可访问控制台的人可能执行已启用的操作。仅在可信受控网络启用，不开放公网端口。HTTPS／SSH 隧道仍可选。细节见 [网络权限与传输说明](../docs/calibration-settings.md#实机一次性部署) 和 [OTA 说明](../docs/ota.md)。
@@ -313,6 +330,7 @@ python3 deploy/wise_deploy.py verify --port 8080
 | `Failed to connect to bus` | 用原用户正常 SSH 登录，检查用户 systemd 与 linger；不要用 root／`sudo systemctl --user` 代替 |
 | 80 端口 Permission denied／被占用 | 检查 authbind、授权文件及监听者归属；不要直接杀其他服务或启用 root 网页 |
 | 找不到 PIL／GPIO／smbus／spidev | 检查系统 Python 的 apt 依赖；模拟环境或虚拟环境有包不代表实机服务有包 |
+| GPIO busy，报错位于 SPI_RDY | 检查 GPIO 7 是否被 spi0 CS1 占用，参考[单片选设置](README.md#gpio-7-冲突) |
 | I²C／SPI 不可访问 | 核对接口、设备节点、用户组；权限更新后重新登录，启动参数更新后安排重启 |
 | 网络开关不可用／状态待应用 | 检查新版系统热点服务、v2 心跳（超过 90 秒视为失效）、网页空闲状态与修订应用结果 |
 | 网络权限 `auth`／`no` | 核对服务用户权限和 DBus 依赖；网页不弹出系统授权，也不会提权 |

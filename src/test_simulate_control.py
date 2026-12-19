@@ -50,6 +50,30 @@ class SimulationTests(unittest.TestCase):
         Image.new('RGB', size, (color, color, color)).save(output, format='PNG')
         return base64.b64encode(output.getvalue()).decode()
 
+    def test_observation_requires_consent_and_only_delivers_during_exposure(self):
+        payload = dict(source='test',seconds=10)
+        self.request('/api/preview',payload)
+        payload['expected_image_sha256'] = json.loads(self.response_headers['X-Image-Meta'])['sha256']
+        for invalid in (None,{},dict(share=False),dict(share=True,fps=True),dict(share=True,fps=30)):
+            self.assert_http_error(400,'/api/start',payload=dict(payload,observe=invalid))
+        self.assertFalse(self.sim.active)
+        result = self.request('/api/start',dict(payload,observe=dict(share=True)))
+        url = '/api/camera/observe'
+        data = dict(observer=result['observer'])
+        self.assertNotIn('observer',self.request('/api/status'))
+        self.assert_http_error(403,url,payload=dict(observer='invalid'))
+        self.assertIn('wait_ms',self.request(url,data))
+        self.now += 2
+        frame = self.request(url,data)
+        self.assertIn('jpeg',frame)
+        self.assertEqual(frame['interval_ms'],2000)
+        self.assertIn('wait_ms',self.request(url,data))
+        self.assertTrue(self.request(url,dict(data,close=True))['ended'])
+        self.assertTrue(self.sim.active)
+        self.assert_http_error(403,url,payload=data)
+        self.request('/api/stop',{})
+        self.assertFalse(self.sim.active)
+
     def test_loopback_and_initial_state(self):
         self.assertEqual(self.server.server_address[0], '127.0.0.1')
         status = self.request('/api/status')
@@ -91,7 +115,7 @@ class SimulationTests(unittest.TestCase):
         self.assert_http_error(409, path)
         self.request('/api/stop', {})
         self.request('/api/ota/check', {})
-        self.request('/api/ota/install', {'version': 'v0.3', 'confirm': True})
+        self.request('/api/ota/install', {'version': 'v0.4', 'confirm': True})
         self.assert_http_error(409, path)
 
     def test_shared_page_mode_and_token(self):
@@ -243,7 +267,7 @@ class SimulationTests(unittest.TestCase):
         self.request('/api/stop', {})
         self.assertTrue(self.request('/api/ota/check', {})['available'])
         self.assert_http_error(400, '/api/ota/install', payload={})
-        self.assertTrue(self.request('/api/ota/install', {'version': 'v0.3', 'confirm': True})['busy'])
+        self.assertTrue(self.request('/api/ota/install', {'version': 'v0.4', 'confirm': True})['busy'])
         for path in ('/api/start', '/api/diagnose', '/api/settings', '/api/network/scan'):
             self.assert_http_error(409, path, payload={})
         self.assertTrue(self.request('/api/status')['maintenance'])
@@ -251,8 +275,8 @@ class SimulationTests(unittest.TestCase):
 
     def test_no_hardware_or_process_imports(self):
         allowed = {'argparse', 'datetime', 'http', 'io', 'json', 'math', 'pathlib',
-                   'secrets', 'threading', 'time', 'PIL', 'image_preview', 'base64', 'hashlib', 'app_settings', 'copy', 'uuid', 'wifi_config', 'network_preferences', 'calibration_workflow', 'simulated_ota', 'exposure_history', 'machine_status'}
-        for filename in ('simulate_control.py', 'image_preview.py', 'app_settings.py', 'wifi_config.py', 'network_preferences.py', 'calibration_workflow.py', 'simulated_ota.py'):
+                   'secrets', 'threading', 'time', 'PIL', 'image_preview', 'base64', 'hashlib', 'app_settings', 'copy', 'uuid', 'wifi_config', 'network_preferences', 'calibration_workflow', 'simulated_ota', 'camera_session', 'simulated_camera', 'camera_geometry', 'numpy', 'exposure_history', 'machine_status'}
+        for filename in ('simulate_control.py', 'image_preview.py', 'app_settings.py', 'wifi_config.py', 'network_preferences.py', 'calibration_workflow.py', 'simulated_ota.py','camera_session.py','simulated_camera.py','camera_geometry.py'):
             tree = ast.parse(Path(__file__).with_name(filename).read_text(encoding='utf-8'))
             for node in ast.walk(tree):
                 if isinstance(node, ast.Import):

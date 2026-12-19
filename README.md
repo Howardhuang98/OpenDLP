@@ -1,10 +1,10 @@
-# OpenDLP · v0.2
+# OpenDLP · v0.3
 
 用于实验室的 Elegoo Mars 4 DLP 网页控制程序。树莓派通过 GPIO、I²C 和 SPI 驱动投影模块，电脑或手机通过浏览器编辑图案、标定尺寸和执行单次曝光。
 
-当前版本：**v0.2**。版本见 [VERSION](VERSION)，更新内容见 [CHANGELOG.md](CHANGELOG.md)。支持本机模拟；尚未完成树莓派与 DLP 实机验收。
+当前源码版本为 **v0.3**，新增[工业相机模块](docs/camera.md)。版本见 [VERSION](VERSION)，更新内容见 [CHANGELOG.md](CHANGELOG.md)。支持本机模拟。Pi Zero 2 W + Raspberry Pi OS Lite 64 位（Trixie）已实测网页自启动、图像传输和单次投影出光，详见[实机记录](deploy/README.md#本次实机结果)。
 
-项目现名 **OpenDLP**（原 WISE DLP），GitHub 仓库为 `Howardhuang98/OpenDLP`。本次更名尚未发布新版本；已发布的 v0.2 标签与附件保留原内容，不覆盖重发。服务名、安装／备份路径和 OTA 包协议保持不变。旧版 OTA 固定了原仓库路径，已安装设备需通过 SSH 部署当前源码以迁移更新源，不能依赖旧地址跳转。
+项目现名 **OpenDLP**（原 WISE DLP），GitHub 仓库为 `Howardhuang98/OpenDLP`。v0.2 标签与附件保留原内容。服务名、安装／备份路径和 OTA 包协议保持不变。旧版 OTA 固定了原仓库路径，已安装设备需通过 SSH 部署当前源码以迁移更新源，不能依赖旧地址跳转。
 
 ## 从这里开始
 
@@ -13,7 +13,9 @@
 | 你现在要做什么 | 入口 |
 | --- | --- |
 | 只有电脑，先试界面 | 下方“本机预览”，或 [模拟模式说明](docs/local-preview.md) |
-| 第一次安装／更新已有设备 | [新手部署教程：一步一步操作](deploy/README.md) |
+| 准备新卡、首次联网 | [烧录与首次登录](deploy/README.md#烧录系统) |
+| 用 Mac 或 Windows 安装／升级 | [新手部署教程](deploy/README.md) |
+| 曝光提示 GPIO busy | [检查 GPIO 7 与 SPI0 CS1](deploy/README.md#gpio-7-冲突) |
 | 让 AI 通过 SSH 部署 | [AI 部署交接与可复制提示词](deploy/AI_DEPLOY.md) |
 | 使用投影、编辑图案 | [网页使用说明](docs/web-control.md) · [图案编辑器](docs/pattern-editor.md) |
 | 手动标定、配置 Wi-Fi | [标定与设置](docs/calibration-settings.md) · [热点维护](docs/concurrent-wifi.md) |
@@ -35,9 +37,9 @@ python src/simulate_control.py
 
 ## 部署到树莓派
 
-第一次安装，请打开 [新手部署教程](deploy/README.md)。教程按“准备 → 连接 → 打包 → 上传 → 检查 → 安装 → 打开网页”逐步说明，每一步都写明在哪台设备操作、复制什么命令、看到什么才算成功。
+首次安装从[新手部署教程](deploy/README.md)开始。标准接线要给 GPIO 7 留出 `SPI_RDY` 输入，只使用 GPIO 8 的 CS0。先备份启动配置，把接口和 SPI 缓冲区设好再重启。升级已有设备时保留原系统、账号和数据。
 
-你只需先准备好：开机且已装好系统的树莓派、项目文件，以及树莓派的 IP、用户名和登录方式。只有 SD 卡、暂时无法连接树莓派时，先使用上面的本机预览。
+电脑上先按教程用 SSH 核对设备身份，再运行 `python3 deploy/stage.py 用户名@树莓派IP`（Windows 用 `python`）。脚本自动打包、上传、核对 SHA-256 并解压。登录树莓派后，在输出的 `bundle` 目录依次执行[检查、安装和验证](deploy/README.md#5-预检查)。
 
 想让 AI 操作？先按教程确认 SSH 能登录，再复制其中的“交给 AI 帮你部署”文字；密码不要发到聊天里。已有旧版也走同一套安装流程，工具会备份旧程序并保留设置和历史记录。
 
@@ -53,7 +55,7 @@ python src/simulate_control.py
 
 ## 主要功能
 
-| 功能 | 当前源码（含未发布改动） |
+| 功能 | v0.3 源码 |
 | --- | --- |
 | 图案编辑 | 2560 × 1440 灰度画布；内置测试图案，导入 PNG、JPEG、BMP、TIFF、WebP、GIF |
 | 变换 | 拖动、旋转、缩放、翻转、反相、阈值、像素定位；允许越界，画布外内容不投影 |
@@ -62,6 +64,7 @@ python src/simulate_control.py
 | 曝光 | 单次 0.1–120 秒，按 60 帧/秒换算整数帧；PWM 0–1023，默认 100 |
 | 自检与任务 | 不曝光自检、单任务互斥、停止请求和日志 |
 | 机器状态 | CPU、内存、CPU 温度、存储占用与运行时间，每 5 秒刷新 |
+| [工业相机](docs/camera.md) | 设置页一键预览，默认上限 10 FPS，支持单拍、手动曝光和增益。投影时观察独立设置，默认 0.5 FPS |
 | 历史记录 | 自动保存最终图案、曝光／变换参数和标定快照；查看、下载与删除 |
 | 设置 | 默认参数、热点／Wi-Fi 双开关、分别显示实际 IP 和访问地址、搜索与添加网络、选择默认 Wi-Fi |
 | 更新 | GitHub 正式 Release 检查，确认后安装应用更新，保留运行配置并提供恢复机制 |
@@ -121,6 +124,8 @@ flowchart TD
     ├── app_settings.py / calibration_workflow.py
     ├── network_settings.py / network_preferences.py / wifi_provision.py
     ├── ota_update.py / simulated_ota.py
+    ├── camera_session.py / camera_process.py / camera_worker.py
+    ├── camera_geometry.py / simulated_camera.py
     ├── exposure_worker.py / check_startup.py
     ├── exposure_history.py / machine_status.py
     ├── UV_projector/        底层驱动
@@ -137,6 +142,7 @@ flowchart TD
 本机应用测试需 Python、NumPy 和 Pillow；前端测试另需 Node.js。在项目根目录执行：
 
 ```powershell
+python -m unittest discover -s src -p test_camera.py -v
 python -m unittest discover -s src -p test_simulate_control.py -v
 python -m unittest discover -s src -p test_image_preview.py -v
 python -m unittest discover -s src -p test_ota_update.py -v
@@ -152,11 +158,11 @@ cd src
 python3 -m unittest -v test_controller_startup.py test_exposure_worker.py
 ```
 
-v0.2 发布验证通过 **192 项**：128 项跨平台应用／网络／OTA、47 项前端、17 项部署测试。上面列的是常用测试入口，不是全部 192 项的命令清单。Windows 缺少 `fcntl`、`signal.alarm` 等 Linux 接口，不能直接运行全部驱动测试。
+完整的自动化回归可在支持上述依赖的 macOS 或 Linux 上运行 `python3 -m unittest discover -s src`、`python3 -m unittest discover -s deploy` 和 `node --test src/test_*.js`。Windows 缺少 `fcntl`、`signal.alarm` 等 Linux 接口，不能直接运行全部驱动测试。
 
 ## 边界与安全
 
-- 本版只控制投影曝光，不包含 Z 轴、切片、多层打印、相机自动标定或曝光剂量标定。
+- 相机支持预览和工件偏移测量，实机不会自动校正投影图案。本版不包含 Z 轴、切片、多层打印、相机自动标定或曝光剂量标定。
 - 自检不验证 SPI 图像传输和实际光输出；HTTP 健康检查更不代表硬件安全。
 - 任务耗时包括初始化与传图，不等于发光时长。浏览器关闭、刷新或断网不会主动停止曝光。
 - 手动尺寸标定只建立 X/Y 比例，不修正畸变；更换光路或曝光平面后需重新标定。
@@ -164,7 +170,7 @@ v0.2 发布验证通过 **192 项**：128 项跨平台应用／网络／OTA、47
 - 热点依赖无线硬件并发能力，网络切换可能断线；保持有线或本地恢复入口。
 - 运行日志并非完整实验历史，固定文件可能被后续任务覆盖。
 
-树莓派启动、热点并发、实际投影、关光、OTA 回退与断电恢复仍需实验室单独验收。
+本次单机出光记录不涵盖曝光时间精度、剂量、关光保护、热点并发、OTA 回退或断电恢复。以上项目需单独验收。
 
 ## 来源
 

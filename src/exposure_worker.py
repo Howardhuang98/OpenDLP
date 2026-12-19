@@ -1,5 +1,6 @@
 """One bounded exposure per process; SIGTERM requests immediate cleanup."""
 import json
+import os
 import signal
 import sys
 import time
@@ -17,8 +18,19 @@ def interrupted(signum, frame):
     raise InterruptedError("Exposure stopped or timed out")
 
 
+def notify_observer(fd, event):
+    # Non-blocking, best effort. Camera failures must never delay UV cleanup.
+    try:
+        os.write(fd, event)
+    except (InterruptedError, TimeoutError):
+        raise
+    except OSError:
+        pass
+
+
 def main():
     job = json.loads(Path(sys.argv[1]).read_text())
+    observer_fd = int(sys.argv[2]) if len(sys.argv) == 3 else None
     signal.signal(signal.SIGTERM, interrupted)
     signal.signal(signal.SIGINT, interrupted)
     signal.signal(signal.SIGALRM, interrupted)
@@ -43,9 +55,21 @@ def main():
         dmd.expose_pattern(exposed_frames=job['frames'])
         print('EXPOSING', flush=True)
         seen = False
+        high_samples = 0
         start = time.monotonic()
         while time.monotonic() - start < job['frames'] / 60 + 0.5:
-            seen |= bool(GPIO.input(dmd.PRINT_ACTIVE))
+            high = bool(GPIO.input(dmd.PRINT_ACTIVE))
+            seen |= high
+            if observer_fd is not None:
+                if high:
+                    high_samples += 1
+                    if high_samples == 2:
+                        notify_observer(observer_fd, b'H')
+                elif high_samples >= 2:
+                    notify_observer(observer_fd, b'L')
+                    observer_fd = None
+                else:
+                    high_samples = 0
             time.sleep(0.02)
         if not seen:
             raise RuntimeError('PRINT_ACTIVE was not observed')
@@ -66,6 +90,8 @@ def main():
             if bus:
                 bus.close()
             GPIO.cleanup()
+            if observer_fd is not None:
+                notify_observer(observer_fd, b'L')
 
 
 if __name__ == '__main__':

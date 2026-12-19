@@ -16,11 +16,13 @@
 | 图案消失 | 是否全部移出画布、阈值导致全黑；点居中检查，越界本身不是错误 |
 | 标定保存冲突 | 其他页面修改了设置；记录测量值后重新加载并开始向导 |
 | I²C / SPI 错误 | 接口启用、用户权限、接线、供电、SPI 缓冲区参数 |
+| `GPIO busy` 出现在 `SPI_RDY` | 用 `gpioinfo` 查看 GPIO 7。若由 `spi0 CS1` 占用，核对[单片选配置](https://github.com/Howardhuang98/OpenDLP/blob/main/deploy/README.md#gpio-7-冲突)，保留 GPIO 8 的 CS0 |
+| 启动时出现 PRINT ACTIVE 警告 | 看后续是否出现 `Exposure confirmed by PRINT_ACTIVE` 和最终完成状态。首次采样可能早于暗帧结束，详见[日志判读](https://github.com/Howardhuang98/OpenDLP/blob/main/docs/web-control.md#曝光日志判读) |
 | 初始化超时 | 自检日志的寄存器响应、GPIO 状态与投影板供电 |
 | 未观察到 PRINT_ACTIVE | 保留日志，在实验室检查状态信号；不能当作成功曝光 |
 | OTA 没有新版本 | 是否发布正式 Release、版本是否更高、附件是否齐全、更新源是否已迁移 |
 | 更新持续维护中 | 检查 OTA 事务和独立更新服务，按恢复流程处理，不直接删锁 |
-| 历史写入失败（待发布） | 磁盘空间、目录权限、数据库是否被另一个服务占用 |
+| 历史写入失败 | 磁盘空间、目录权限、数据库是否被另一个服务占用 |
 
 ## 网页服务
 

@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="zh-CN" data-mode="hardware">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>OpenDLP v0.2 · 投影</title>
+<title>OpenDLP v0.3 · 投影</title>
 <style>
 :root{color-scheme:dark;font-family:system-ui,sans-serif;background:#10151e;color:#edf2fa;--muted:#a3afc0;--line:#334158;--accent:#8194ff}*{box-sizing:border-box}body{max-width:1440px;margin:auto;padding:24px}h1{font-size:26px;margin:0 0 5px}h2{font-size:18px;margin:0 0 14px}h3{font-size:14px;margin:0 0 12px;color:var(--accent)}p{margin:10px 0}header{display:flex;align-items:center;justify-content:space-between;gap:16px;margin:22px 0}small,.hint{color:var(--muted)}.hint{font-size:12px;line-height:1.7}.badge,.chip{border-radius:20px;background:#27364b;padding:8px 14px;font-size:12px;white-space:nowrap}.chip{color:#b7c3ff}
 main{display:grid;grid-template-columns:330px minmax(0,1fr);gap:20px;align-items:start}.panel{background:#1a2331;border:1px solid var(--line);border-radius:14px;padding:20px}.group+.group{border-top:1px solid var(--line);margin-top:20px;padding-top:20px}.workspace{display:grid;gap:18px;min-width:0}label{display:block;font-size:13px;margin:10px 0 7px}input,select,button{font:inherit;border-radius:7px;padding:10px;width:100%;border:1px solid #46546d;background:#111a28;color:inherit}input[type=checkbox]{width:auto;margin:0 8px 0 0;accent-color:#8194ff}input[type=file]{font-size:12px}button{cursor:pointer;font-size:13px;font-weight:600}button:disabled{opacity:.42;cursor:default}input:disabled,select:disabled{opacity:.5}button:hover:not(:disabled){border-color:var(--accent)}input:focus-visible,select:focus-visible,button:focus-visible,a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}.row{display:grid;grid-template-columns:1fr 1fr;gap:10px}.checks{display:flex;flex-wrap:wrap;gap:6px 14px}.checks label,.check{display:flex;align-items:center;line-height:1.5}.checks label{margin:8px 0}.toolbar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}.toolbar h2{margin:0}.small-actions{display:flex;gap:8px;align-items:center}.small-actions button{width:auto}.nudge{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:10px}.nudge button{padding:8px}.start{background:#5269ef;border-color:#5269ef}.stop{background:#9c3343;border-color:#9c3343}.actions{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px}.actions button{font-size:15px;padding:13px}.simulation-notice{background:#423414;border:1px solid #d5a83c;border-radius:12px;padding:13px 16px;color:#ffe3a3;font-size:13px;line-height:1.7}
@@ -84,7 +84,7 @@ input,select,button{border:1px solid #424446;border-radius:4px;background:#22242
 </style></head><body>
 <dialog id="history-dialog" aria-labelledby="history-title"><div class="toolbar"><h2 id="history-title">曝光记录</h2><button id="history-close" aria-label="关闭历史详情" title="关闭">×</button></div><p id="history-detail-status" class="hint"></p><img id="history-image" alt="历史曝光图案"><div class="small-actions"><a id="history-image-download" class="download">下载 PNG</a><a id="history-config-download" class="download">下载配置</a></div><details><summary>完整配置</summary><pre id="history-config"></pre></details></dialog>
 <dialog id="panel-confirm" aria-labelledby="confirm-title"><form method="dialog"><h2 id="confirm-title">确认操作</h2><p id="confirm-message"></p><div class="actions"><button value="cancel" autofocus>取消</button><button id="confirm-accept" value="accept">确认继续</button></div></form></dialog>
-<div class="page-bar"><div class="brand"><h1>OpenDLP</h1><small id="version-label">v0.2</small></div><nav class="page-nav" aria-label="主导航"><a id="nav-projection" href="#projection" aria-current="page">投影</a><a id="nav-settings" href="#settings">设置</a></nav><div class="task-controls"><span class="badge" id="state" role="status">连接中</span><button id="global-stop" class="stop" disabled>停止任务</button></div></div>
+<div class="page-bar"><div class="brand"><h1>OpenDLP</h1><small id="version-label">v0.3</small></div><nav class="page-nav" aria-label="主导航"><a id="nav-projection" href="#projection" aria-current="page">投影</a><a id="nav-settings" href="#settings">设置</a></nav><div class="task-controls"><span class="badge" id="state" role="status">连接中</span><button id="global-stop" class="stop" disabled>停止任务</button></div></div>
 <aside id="simulation-notice" class="simulation-notice" hidden title="图片处理与导出为真实结果；曝光、自检与日志仅为模拟，不代表硬件验证通过。">模拟模式</aside>
 <p id="global-error" class="error" role="alert" hidden></p>
 <main id="projection-page" aria-label="投影"><div class="workspace"><section class="panel canvas-panel" aria-label="图案预览">
@@ -141,6 +141,11 @@ input,select,button{border:1px solid #424446;border-radius:4px;background:#22242
 <div class="preview-wrap stale" id="preview-wrap" tabindex="0" aria-label="图案交互画布：可拖入文件，使用移动、旋转或缩放工具拖动" data-gesture="move"><img id="image" alt="待投影图案" draggable="false"><div id="overlay" class="overlay" hidden></div></div>
 </div>
 <div class="readout"><span id="cursor">坐标：—</span><output id="axis-unit" aria-label="坐标单位">px</output><label class="check"><input id="show-grid" type="checkbox">参考网格</label><span class="coordinate-end" id="coordinate-end">2559, 1439 px ↘</span></div>
+<section id="uv-view" hidden aria-label="曝光观察">
+<div class="toolbar"><h3>曝光观察</h3><div class="small-actions"><button id="uv-view-close">仅停止观察</button></div></div>
+<p class="hint" id="uv-view-state" role="status"></p>
+<img id="uv-view-image" hidden alt="本次曝光的相机灰度画面" style="display:block;width:100%;max-width:640px;height:auto;margin:auto">
+</section>
 <p id="image-warning" class="warning" hidden></p>
 <details class="image-details"><summary>图像信息与尺寸标定</summary>
 <a href="#settings" class="settings-shortcut">尺寸标定 →</a>
@@ -149,6 +154,14 @@ input,select,button{border:1px solid #424446;border-radius:4px;background:#22242
 <p class="hint">输出 2560 × 1440 灰度 PNG。毫米读数需实测标定，标定不改变输出像素。</p></details></section>
 <aside class="inspector" aria-label="曝光与设备"><section class="panel exposure-panel" aria-label="曝光控制"><h2>曝光</h2>
 <div class="row"><div><label for="seconds">曝光时间（秒）</label><input id="seconds" type="number" min="0.1" max="120" step="0.1" value="10" required></div><div><label for="pwm">LED PWM（0–1023）</label><input id="pwm" type="number" min="0" max="1023" step="1" value="100" required></div></div>
+<div id="uv-camera" hidden>
+<label class="check"><input type="checkbox" autocomplete="off" id="uv-observe">本次曝光时观察并传送相机小图</label>
+<div id="uv-options" hidden>
+<label for="uv-fps">观察帧率上限</label>
+<select id="uv-fps"><option value="0.5" selected>0.5 FPS · 每 2 秒 1 帧</option><option value="1">1 FPS</option><option value="2">2 FPS</option></select>
+<p id="uv-camera-settings" class="hint"></p>
+<p class="hint">请确认相机和镜头已做好 UV 防护。画面有延迟，短曝光可能无图。观察中断不会停止曝光。</p>
+</div></div>
 <label class="check"><input id="covered" type="checkbox" disabled><span id="covered-label">已核对当前预览与参数，关闭 UV 遮光罩，准备曝光</span></label>
 <div class="actions"><button id="start" class="start" disabled>开始曝光</button><button id="stop" class="stop" disabled>停止任务</button></div><p id="elapsed" class="hint">待机</p><p id="error" class="error" role="alert"></p><details><summary>运行日志</summary><pre id="log"></pre></details></section>
 <section class="panel diagnostic"><details id="diagnostic-details"><summary id="diagnostic-title">设备自检与连接</summary><p id="service" class="hint">服务连接中</p><button id="diagnose">运行自检（不曝光）</button><p class="hint" id="diagnostic-hint">检测启动、通信、复用和待机，结束后关闭投影控制器。SPI 仅检测接口打开；不验证光输出。</p><p id="hardware" class="hint">硬件未检测</p><pre id="checks"></pre></details></section></aside></div>
@@ -156,6 +169,55 @@ input,select,button{border:1px solid #424446;border-radius:4px;background:#22242
 <main id="settings-page" class="settings-layout" aria-label="设置" hidden>
 <div class="settings-intro"><h2 tabindex="-1" id="settings-heading">设置</h2><p id="settings-task-note" class="warning" hidden>任务正在运行，暂不能保存设置或修改网络。可使用顶部按钮停止任务。</p></div>
 <section class="panel machine-panel" aria-labelledby="machine-title"><div class="toolbar"><h2 id="machine-title">机器状态</h2><span id="machine-host" class="hint"></span></div><dl class="machine-stats"><div><dt>CPU</dt><dd id="machine-cpu">—</dd></div><div><dt>内存</dt><dd id="machine-memory">—</dd></div><div><dt>CPU 温度</dt><dd id="machine-temperature">—</dd></div><div><dt>存储</dt><dd id="machine-disk">—</dd></div><div><dt>运行时间</dt><dd id="machine-uptime">—</dd></div></dl><p id="machine-message" class="hint" role="status"></p></section>
+<section class="panel" id="camera-panel" aria-labelledby="camera-title">
+<div class="toolbar"><h2 id="camera-title">工业相机</h2><span class="hint" id="cam-state">未连接</span></div>
+<p class="hint">MV-CU013-A0UC · 可见光预览 · 每次最长 30 秒</p>
+<p class="warning" id="cam-access" hidden>正在检查相机访问权限…</p>
+<div id="cam-controls" hidden>
+<p class="hint" id="cam-consent">点击「启动相机」即确认 UV 光源已关、设备空闲，并同意本次向当前浏览器传送灰度小图。</p>
+<div class="actions"><button id="cam-start" class="start" aria-describedby="cam-consent">启动相机</button><button id="cam-close" class="stop" disabled>停止并释放</button></div>
+<div class="toolbar"><label for="cam-fps">预览帧率上限</label><span class="hint" id="cam-rate"></span></div>
+<select id="cam-fps"><option value="10" selected>10 FPS · 最快</option><option value="8">8 FPS</option><option value="5">5 FPS</option><option value="2">2 FPS</option><option value="1">1 FPS</option><option value="0.5">0.5 FPS · 每 2 秒 1 帧</option></select>
+<label class="check"><input id="cam-manual" type="checkbox" autocomplete="off">手动设置相机曝光与增益</label>
+<div id="cam-adjust" hidden>
+<div class="row">
+<div><label for="cam-exposure">相机曝光时间（ms）</label>
+<input id="cam-exposure" type="number" min="0.01" max="500" step="any" value="20" inputmode="decimal">
+<input id="cam-exposure-range" aria-label="快速调整相机曝光时间（毫秒）" type="range" min="0.01" max="500" step="0.01" value="20"></div>
+<div><label for="cam-gain">相机增益（dB）</label>
+<input id="cam-gain" type="number" min="0" max="16" step="any" value="0" inputmode="decimal">
+<input id="cam-gain-range" aria-label="快速调整相机增益（分贝）" type="range" min="0" max="16" step="0.1" value="0"></div>
+</div>
+<p class="hint">曝光 0.01–500 ms，增益 0–16 dB。偏暗时先试 20、50、100 ms，再提高增益。调焦时下一帧生效。每帧结束后恢复原参数，不影响 DLP。</p>
+</div>
+<details id="cam-measure">
+<summary>单拍与测量</summary>
+<p class="hint" id="cam-scope">仅测量相机平面与工件偏移。未验证投影映射，结果不会改变投影图案或启动曝光。</p>
+<label class="check"><input id="cam-safe" type="checkbox" autocomplete="off">确认 UV 光源已关，设备空闲</label>
+<label class="check"><input id="cam-share" type="checkbox" autocomplete="off">本次允许向当前浏览器传送灰度小图</label>
+<button id="cam-open">开启测量会话</button>
+</details>
+<div id="cam-session" hidden>
+<div id="cam-actions" class="actions"><button id="cam-shot">单拍检查</button><button id="cam-focus">调焦预览 · 最长 30 秒</button></div>
+<p class="hint">原图仅在内存处理。离开设置页即停止预览。</p>
+<img id="cam-frame" hidden alt="相机灰度预览" style="width:100%;max-width:640px;height:auto">
+<p id="cam-reading" class="preview-meta" role="status"></p>
+<details id="cam-tools">
+<summary>点阵测量与工件识别</summary>
+<p class="hint">使用浅底深色实心圆，行列正放。左上圆直径约为其余圆的 1.7 倍。先放置 5 × 5 标定板，填写相邻中心距。</p>
+<div class="row"><label>X 间距（mm）<input id="cam-dx" type="number" min="0.01" step="any"></label><label>Y 间距（mm）<input id="cam-dy" type="number" min="0.01" step="any"></label></div>
+<button id="cam-board">测量 25 点</button>
+<p class="hint" id="cam-plane"></p>
+<p class="hint">保持相机和工作高度不变，换成有四个矩形分布圆点的工件。以板中心为设计中心，X 向右，Y 向下。在 120 秒内识别。</p>
+<div class="row"><label>标记跨度 X（mm）<input id="cam-width" type="number" min="0.01" step="any"></label><label>标记跨度 Y（mm）<input id="cam-height" type="number" min="0.01" step="any"></label></div>
+<label>位置容差（mm）<input id="cam-tolerance" type="number" min="0.001" step="any"></label>
+<button id="cam-markers">识别工件并计算偏移</button>
+</details>
+<button id="cam-demo" hidden>演练自动标定与校正叠加</button>
+</div>
+</div>
+<p class="error" role="alert" id="cam-error"></p>
+</section>
 <section class="panel" id="calibration-panel" aria-labelledby="calibration-title"><h2 id="calibration-title">尺寸标定</h2>
 <p id="cal-current" class="hint">正在读取当前标定…</p>
 <p class="hint">按提示投影、测量和复核，自动计算像素与毫米的关系。当前使用人工测量，无需相机。</p>
@@ -295,7 +357,7 @@ const calibrationInputs=['cw-name','cw-plane','cw-date','cw-tolerance','cw-secon
 let importedFile=null,gesture=null,gestureMode='move';
 if(simulation){document.title='[模拟] '+document.title;el('simulation-notice').hidden=false;el('start').textContent='开始模拟曝光';el('stop').textContent='停止模拟任务';el('diagnose').textContent='运行模拟自检';el('diagnostic-title').textContent='模拟自检与连接';el('diagnostic-hint').textContent='演示自检过程与结果，不访问 GPIO、I²C、SPI 或光源。';el('covered-label').textContent='已核对当前预览与参数，我知道这是模拟';el('hardware').textContent='未连接硬件';el('elapsed').textContent='模拟待机';}
 function fresh(){return previewRevision===revision&&previewPayload!==null&&previewMeta!==null;}
-function buttons(){const locked=busy||submitting||settingsPending||Boolean(gesture)||(typeof otaLocked==='function'&&otaLocked());for(const id of [...editFields,...moveFields,'reset','seconds','pwm'])el(id).disabled=locked;el('threshold').disabled=locked||!el('binary').checked;el('start').disabled=locked||!connected||rendering||!fresh()||!el('covered').checked;el('stop').disabled=!busy||submitting;el('global-stop').disabled=el('stop').disabled;el('settings-task-note').hidden=!busy;el('diagnose').disabled=locked||!connected;el('preview').disabled=locked||rendering;el('covered').disabled=locked||!fresh()||rendering;el('download').setAttribute('aria-disabled',String(!fresh()||rendering));el('download').tabIndex=fresh()&&!rendering?0:-1;for(const id of ['cal-save','cal-clear','defaults-save','defaults-apply','settings-reload','network-refresh'])el(id).disabled=locked||!connected;el('wifi-connect').disabled=locked||!connected||!networkState?.can_connect||!el('wifi-profile').value||!el('wifi-confirm').checked;wifiButtons(locked);syncDrawingTools(locked);if(typeof syncCalibrationWizard==='function')syncCalibrationWizard();if(typeof syncOTAButtons==='function')syncOTAButtons();}
+function buttons(){const locked=busy||submitting||settingsPending||Boolean(gesture)||(typeof otaLocked==='function'&&otaLocked());for(const id of [...editFields,...moveFields,'reset','seconds','pwm','uv-observe','uv-fps'])el(id).disabled=locked;el('threshold').disabled=locked||!el('binary').checked;el('start').disabled=locked||!connected||rendering||!fresh()||!el('covered').checked;el('stop').disabled=!busy||submitting;el('global-stop').disabled=el('stop').disabled;el('settings-task-note').hidden=!busy;el('diagnose').disabled=locked||!connected;el('preview').disabled=locked||rendering;el('covered').disabled=locked||!fresh()||rendering;el('download').setAttribute('aria-disabled',String(!fresh()||rendering));el('download').tabIndex=fresh()&&!rendering?0:-1;for(const id of ['cal-save','cal-clear','defaults-save','defaults-apply','settings-reload','network-refresh'])el(id).disabled=locked||!connected;el('wifi-connect').disabled=locked||!connected||!networkState?.can_connect||!el('wifi-profile').value||!el('wifi-confirm').checked;wifiButtons(locked);syncDrawingTools(locked);if(typeof syncCalibrationWizard==='function')syncCalibrationWizard();if(typeof syncOTAButtons==='function')syncOTAButtons();}
 function wifiButtons(locked){
     const unavailable=locked||!connected,disabled=unavailable||!networkState?.can_add;
     for(const id of ['wifi-ssid','wifi-security','wifi-password','wifi-hidden','wifi-autoconnect','wifi-add-confirm'])el(id).disabled=disabled;
@@ -494,10 +556,29 @@ interactionCanvas.addEventListener('pointercancel',event=>{if(gesture?.id===even
 interactionCanvas.addEventListener('lostpointercapture',event=>{if(gesture?.id===event.pointerId)finishGesture(true);});
 document.addEventListener('keydown',event=>{if(event.key==='Escape'&&gesture){event.preventDefault();finishGesture(true);}});
 window.addEventListener('blur',()=>finishGesture(true));
-el('start').onclick=()=>run(async()=>{if(gesture||!fresh()||rendering||!el('covered').checked)throw Error('请更新预览并确认');const payload={...previewPayload,seconds:numeric('seconds'),pwm:numeric('pwm'),expected_image_sha256:previewMeta.sha256};submitting=true;statusEpoch++;buttons();try{const response=await post('/api/start',payload);busy=(await response.json()).active;el('covered').checked=false;}finally{submitting=false;await poll();buttons();}});
+el('start').onclick=()=>run(async()=>{
+    if(gesture||!fresh()||rendering||!el('covered').checked)throw Error('请更新预览并确认');
+    const payload={...previewPayload,seconds:numeric('seconds'),pwm:numeric('pwm'),expected_image_sha256:previewMeta.sha256};
+    const epoch=observationEpoch;
+    if(el('uv-observe').checked){
+        if(el('uv-camera').hidden||document.hidden)throw Error('相机入口不可用');
+        payload.observe={share:true,fps:Number(el('uv-fps').value)};
+        if(el('cam-manual').checked)payload.observe.manual=manualCameraSettings();
+    }
+    submitting=true;statusEpoch++;buttons();
+    try{
+        const response=await post('/api/start',payload);
+        const result=await response.json();
+        busy=result.active;
+        if(result.observer&&epoch===observationEpoch&&busy)startObservation(result.observer);
+    }finally{
+        resetObservationChoice();
+        submitting=false;buttons();await poll();buttons();
+    }
+});
 el('diagnose').onclick=()=>run(async()=>{submitting=true;statusEpoch++;el('diagnostic-details').open=true;buttons();try{const response=await post('/api/diagnose',{});busy=(await response.json()).active;}finally{submitting=false;await poll();buttons();}});
 el('global-stop').onclick=()=>el('stop').click();
-el('stop').onclick=()=>run(async()=>{statusEpoch++;const response=await post('/api/stop',{});busy=(await response.json()).active;await poll();buttons();});
+el('stop').onclick=()=>run(async()=>{statusEpoch++;const stopping=post('/api/stop',{});endObservation();const response=await stopping;busy=(await response.json()).active;await poll();buttons();});
 async function poll(){
     if(polling)return;polling=true;const epoch=statusEpoch;
     try{const response=await fetch('/api/status');if(!response.ok)throw Error('服务状态请求失败');const s=await response.json();if(epoch!==statusEpoch)return;if(Boolean(s.simulation)!==simulation)throw Error('服务模式不匹配，请刷新');connected=true;busy=s.active;el('state').textContent=s.phase;el('service').textContent=simulation?'模拟服务在线':'服务在线';const h=s.hardware;
@@ -506,7 +587,7 @@ async function poll(){
         el('checks').textContent=h?[h.startup_seconds!=null?'启动耗时：'+h.startup_seconds+' 秒':'',...Object.entries(h.checks||{}).map(([key,value])=>key+'：'+value),h.error||''].filter(Boolean).join('\n'):'';el('log').textContent=s.log;el('history-save-error').textContent=s.history_error||'';
         if(typeof renderOTA==='function'&&s.ota)renderOTA(s.ota);
     }catch(error){connected=false;el('state').textContent='连接中断';el('service').textContent=error.message||'服务离线';el('hardware').textContent=simulation?'模拟连接中断 · 未连接硬件':'连接中断，硬件状态未知';}
-    finally{polling=false;if(gesture&&(busy||submitting||settingsPending||!connected))finishGesture(true);buttons();refreshNetworkAddresses();refreshMachine();refreshHistory();}
+    finally{polling=false;if(observationKey&&(!connected||!busy))endObservation();if(gesture&&(busy||submitting||settingsPending||!connected))finishGesture(true);buttons();refreshNetworkAddresses();refreshMachine();refreshHistory();}
 }
 function drawCoordinateAxes(){
     const c=savedSettings?.calibration,mm=Boolean(c),unit=mm?'mm':'px';
@@ -565,7 +646,7 @@ function showPage(focus=false){
     for(const [id,active] of [['nav-projection',!settings],['nav-settings',settings]]){
         if(active)el(id).setAttribute('aria-current','page');else el(id).removeAttribute('aria-current');
     }
-    document.title=(simulation?'[模拟] ':'')+'OpenDLP v0.2 · '+(settings?'设置':'投影');
+    document.title=(simulation?'[模拟] ':'')+'OpenDLP v0.3 · '+(settings?'设置':'投影');
     el('covered').checked=false;el('wifi-confirm').checked=false;el('wifi-add-confirm').checked=false;
     buttons();
     if(focus){el(settings?'settings-heading':'projection-heading').focus({preventScroll:true});window.scrollTo(0,0);}
@@ -976,5 +1057,263 @@ el('history-more').onclick=()=>refreshHistory(true,true);
 window.addEventListener('hashchange',()=>{refreshMachine(true);refreshHistory(true);});
 // End machine and history controls.
 async function initialize(){drawCoordinateAxes();sourceVisibility();settingsPending=true;buttons();try{await loadSettings();applyDefaults();}catch(error){el('settings-storage').textContent=error.message;pollTimer=setInterval(poll,1000);}finally{settingsPending=false;}preview();await poll();if(location.hash==='#settings')await panelAction('network-message',readNetwork);}
+// Camera controls. Acquisition is explicit, serialized and never starts a projection.
+async function initCamera(){
+    const field=name=>el('cam-'+name);
+    const local=simulation||['127.0.0.1','localhost'].includes(location.hostname);
+    if(!local){
+        field('controls').hidden=true;
+        field('access').hidden=false;
+        try{
+            const status=await readResource('/api/camera/status');
+            if(status.access!=='lan')throw Error('此入口未启用局域网相机');
+            field('access').textContent=location.protocol==='https:'?'局域网访问 · 请仅在可信网络使用。':'局域网访问 · HTTP 明文传输，请仅在可信网络使用。';
+            field('state').textContent='局域网可用';
+        }catch(e){
+            field('state').textContent='不可用';
+            field('access').textContent=e.message;
+            return;
+        }
+    }
+    el('uv-camera').hidden=false;
+    let session='',generation=0,pending=false,timer,heartbeat,expiry,boardReady=false,livePreview=false;
+    const arrivals=[];
+    if(simulation){
+        field('scope').textContent='模拟相机 · 使用合成靶图和预设尺寸，不连接设备。';
+        for(const [k,v] of Object.entries({dx:25,dy:14,width:72,height:36,tolerance:0.15}))field(k).value=v;
+    }
+    function sync(){
+        const opened=Boolean(session);
+        field('adjust').hidden=!field('manual').checked;
+        for(const k of ['manual','exposure','gain','exposure-range','gain-range'])field(k).disabled=pending&&!livePreview;
+        field('session').hidden=!opened;
+        field('start').disabled=pending||opened;
+        field('measure').hidden=field('actions').hidden=field('tools').hidden=livePreview;
+        field('demo').hidden=!simulation||livePreview;
+        field('open').disabled=pending||opened||!field('safe').checked;
+        field('close').disabled=!opened&&!pending;
+        field('safe').disabled=field('share').disabled=pending||opened;
+        for(const k of ['shot','board','markers','demo','focus','width','height','dx','dy','tolerance'])field(k).disabled=pending||!opened;
+        field('fps').disabled=pending&&!livePreview;
+        field('focus').disabled=pending||!field('share').checked;
+        field('markers').disabled=pending||!boardReady;
+    }
+    function adjustCamera(){
+        if(el('uv-observe').checked)resetObservationChoice();
+        boardReady=false;
+        field('plane').textContent='';
+        if(!livePreview)clearFrame();
+        sync();
+    }
+    field('manual').onchange=adjustCamera;
+    for(const key of ['exposure','gain']){
+        const number=field(key),range=field(key+'-range');
+        number.oninput=()=>{
+            if(number.value!==''&&number.validity.valid)range.value=number.value;
+            adjustCamera();
+        };
+        range.oninput=()=>{number.value=range.value;adjustCamera();};
+    }
+    const call=async(name,body)=> (await post('/api/camera/'+name,body)).json();
+    function clearFrame(){
+        arrivals.length=0;
+        field('rate').textContent='';
+        field('frame').hidden=true;
+        field('frame').removeAttribute('src');
+        field('reading').textContent='';
+    }
+    function closeCamera(reason=''){
+        const last=session;
+        generation++;session='';pending=false;boardReady=false;livePreview=false;
+        clearTimeout(timer);clearTimeout(expiry);clearInterval(heartbeat);
+        clearFrame();
+        field('plane').textContent='';
+        field('state').textContent='会话已关闭';
+        field('error').textContent=reason;
+        field('safe').checked=field('share').checked=false;
+        sync();
+        if(last)call('session',{action:'close',session:last}).catch(()=>{});
+    }
+    field('safe').onchange=sync;
+    field('close').onclick=()=>closeCamera();
+    field('open').onclick=()=>openCamera(false);
+    field('start').onclick=()=>openCamera(true);
+    async function openCamera(direct){
+        if(session||pending||document.hidden||location.hash!=='#settings')return;
+        if(busy||submitting||!connected){field('error').textContent='请在设备在线且空闲时重试';return;}
+        if(direct&&field('manual').checked){
+            try{manualCameraSettings();}catch(e){field('error').textContent=e.message;return;}
+        }
+        const epoch=++generation;
+        pending=true;livePreview=direct;sync();field('error').textContent='';
+        field('state').textContent='正在连接…';
+        el('covered').checked=false;buttons();
+        try{
+            const result=await call('session',{action:'open',confirm:direct||field('safe').checked,share:direct||field('share').checked});
+            if(epoch!==generation){await call('session',{action:'close',session:result.session});return;}
+            session=result.session;
+            field('state').textContent='已就绪 · 等待单拍';
+            heartbeat=setInterval(()=>call('session',{action:'renew',session}).catch(e=>{
+                if(epoch===generation)closeCamera(e.message);
+            }),5000);
+        }catch(e){if(epoch===generation)closeCamera(e.message);return;}
+        if(direct)return startPreview();
+        pending=false;sync();
+    }
+    function startPreview(){
+        const end=performance.now()+30000;
+        clearFrame();
+        expiry=setTimeout(()=>closeCamera(),30000);
+        return capture('preview',end);
+    }
+    function describe(r){
+        const applied=r.camera_settings;
+        const settings=applied?'相机曝光 '+applied.exposure_ms+' ms · 增益 '+applied.gain_db+' dB · ':'';
+        if(r.pose){
+            const p=r.pose;
+            let out='ΔX '+p.dx.toFixed(3)+' mm  ·  ΔY '+p.dy.toFixed(3)+' mm  ·  旋转 '+p.angle.toFixed(3)+'°  ·  第四点误差 '+p.check_mm.toFixed(3)+' mm';
+            if(r.scale)out='模拟投影尺寸 '+(2560*r.scale.sx).toFixed(2)+' × '+(1440*r.scale.sy).toFixed(2)+' mm · 紫色为原图，青色为校正图。'+out;
+            return settings+out;
+        }
+        return settings+r.width+' × '+r.height+' · '+r.format+' · 耗时 '+r.elapsed_ms+' ms'+(r.peak_kib?' · 峰值 '+(r.peak_kib/1024).toFixed(1)+' MiB':'');
+    }
+    async function capture(purpose,end=0){
+        const epoch=generation;
+        const live=purpose==='preview';
+        if(!session||document.hidden||busy||submitting){closeCamera('任务状态已改变');return;}
+        if(live&&performance.now()>=end){closeCamera('');return;}
+        pending=true;livePreview=live;field('error').textContent='';field('state').textContent=live?'预览中':'处理中';
+        if(!live)clearFrame();
+        if(purpose==='board'){boardReady=false;field('plane').textContent='';}
+        sync();
+        try{
+            const body={session,purpose};
+            if(live)body.fps=Number(field('fps').value||10);
+            if(field('manual').checked&&purpose!=='demo'){
+                try{body.manual=manualCameraSettings();}
+                catch(e){
+                    if(!live)throw e;
+                    field('state').textContent='暂停 · 等待有效参数';
+                    field('error').textContent=e.message;
+                    clearFrame();
+                    timer=setTimeout(()=>capture(purpose,end),200);
+                    return;
+                }
+            }
+            for(const key of ['dx','dy','width','height','tolerance'])body[key]=field(key).valueAsNumber;
+            const report=await call(purpose==='demo'?'demo':'capture',body);
+            if(generation!==epoch)return;
+            if(live&&performance.now()>=end){closeCamera();return;}
+            if(report.jpeg){
+                field('frame').src='data:image/jpeg;base64,'+report.jpeg;
+                field('frame').alt=report.scale?'模拟校正前后叠加':'相机灰度预览';
+                field('frame').hidden=false;
+                if(live){
+                    const now=performance.now();
+                    arrivals.push(now);
+                    if(arrivals.length>11)arrivals.shift();
+                    if(now>arrivals[0])field('rate').textContent='接收 '+((arrivals.length-1)*1000/(now-arrivals[0])).toFixed(1)+' FPS';
+                }
+            }
+            field('reading').textContent=describe(report);
+            if(purpose==='board'){
+                boardReady=true;
+                field('plane').textContent='点阵检查点最大误差 '+report.check_mm.toFixed(3)+' mm · 仅本次会话有效';
+            }
+            if(live){
+                timer=setTimeout(()=>capture(purpose,end),report.wait_ms??report.interval_ms??500);
+                return;
+            }
+        }catch(e){
+            if(generation!==epoch)return;
+            if(livePreview){closeCamera(e.message);return;}
+            field('error').textContent=e.message;
+        }
+        if(generation===epoch){pending=false;field('state').textContent='等待单拍';sync();}
+    }
+    for(const [id,purpose] of Object.entries({shot:'snapshot',board:'board',markers:'markers',demo:'demo'})){
+        field(id).onclick=()=>capture(purpose);
+    }
+    for(const key of ['dx','dy','width','height','tolerance']){
+        field(key).oninput=()=>{
+            clearFrame();
+            if(key==='dx'||key==='dy'){boardReady=false;field('plane').textContent='';sync();}
+        };
+    }
+    field('focus').onclick=startPreview;
+    window.addEventListener('pagehide',()=>closeCamera());
+    window.addEventListener('hashchange',()=>{if(location.hash!=='#settings')closeCamera();});
+    document.addEventListener('visibilitychange',()=>{if(document.hidden)closeCamera();});
+    sync();
+    field('controls').hidden=false;
+}
+function manualCameraSettings(){
+    const exposure=el('cam-exposure').valueAsNumber,gain=el('cam-gain').valueAsNumber;
+    if(!(exposure>=0.01&&exposure<=500&&gain>=0&&gain<=16)){
+        throw Error('请填写相机曝光时间 0.01–500 ms 和增益 0–16 dB');
+    }
+    return {exposure_ms:exposure,gain_db:gain};
+}
+let observationKey='',observationTimer,observationEpoch=0;
+function resetObservationChoice(){
+    el('uv-observe').checked=false;
+    el('uv-options').hidden=true;
+    el('covered').checked=false;
+}
+el('uv-observe').onchange=()=>{
+    el('uv-options').hidden=!el('uv-observe').checked;
+    el('uv-camera-settings').textContent=el('cam-manual').checked?
+        '沿用设置页相机参数 · '+el('cam-exposure').value+' ms / '+el('cam-gain').value+' dB':'沿用相机原参数，可在设置页调整';
+    el('covered').checked=false;buttons();
+};
+el('uv-fps').onchange=()=>{el('covered').checked=false;buttons();};
+function endObservation(message=''){
+    const observer=observationKey;
+    observationEpoch++;
+    observationKey='';
+    clearTimeout(observationTimer);
+    el('uv-view-image').removeAttribute('src');
+    el('uv-view-image').hidden=true;
+    el('uv-view').hidden=!message;
+    el('uv-view-state').textContent=message;
+    el('uv-view-close').textContent=message?'关闭提示':'仅停止观察';
+    if(observer)post('/api/camera/observe',{observer,close:true}).catch(()=>{});
+}
+function startObservation(observer){
+    const epoch=++observationEpoch;
+    observationKey=observer;
+    el('uv-view').hidden=false;
+    el('uv-view-close').textContent='仅停止观察';
+    el('uv-view-state').textContent='等待投影就绪和相机首帧…';
+    let count=0;
+    async function next(){
+        if(epoch!==observationEpoch)return;
+        if(!busy||document.hidden||location.hash==='#settings'){endObservation();return;}
+        try{
+            const report=await (await post('/api/camera/observe',{observer})).json();
+            if(epoch!==observationEpoch)return;
+            if(report.ended){endObservation(count?'':'本次曝光窗口已结束，未收到有效画面。');return;}
+            if(report.jpeg){
+                el('uv-view-image').src='data:image/jpeg;base64,'+report.jpeg;
+                el('uv-view-image').hidden=false;
+                el('uv-view-state').textContent=(simulation?'模拟 · ':'')+'第 '+(++count)+' 帧 · '+new Date().toLocaleTimeString()+' · 仅供观察';
+            }
+            observationTimer=setTimeout(next,report.wait_ms||report.interval_ms||2000);
+        }catch(e){
+            if(epoch===observationEpoch)endObservation('观察结束 · '+e.message+'。请以曝光任务状态为准。');
+        }
+    }
+    next();
+}
+el('uv-view-close').onclick=()=>endObservation();
+function leaveObservation(){
+    if(observationKey||submitting||el('uv-observe').checked){
+        endObservation();resetObservationChoice();buttons();
+    }
+}
+window.addEventListener('pagehide',leaveObservation);
+window.addEventListener('hashchange',()=>{if(location.hash==='#settings')leaveObservation();});
+document.addEventListener('visibilitychange',()=>{if(document.hidden)leaveObservation();});
+initCamera();
 initialize();
 </script></body></html>

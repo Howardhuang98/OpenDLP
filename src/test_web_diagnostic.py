@@ -3,6 +3,7 @@ import importlib.util
 import json
 import hashlib
 import io
+import os
 import shutil
 import ssl
 import subprocess
@@ -62,6 +63,85 @@ class DiagnosticTests(unittest.TestCase):
             self.response_headers = response.headers
             data = response.read()
             return json.loads(data) if 'application/json' in response.headers['Content-Type'] else data
+
+    def test_camera_lan_requires_private_network_and_matching_host(self):
+        access = self.web.camera_access
+        request = MagicMock()
+        request.client_address = ('192.168.0.21', 45782)
+        request.connection.getsockname.return_value = ('192.168.0.8', 80)
+        request.headers = {'Host':'192.168.0.8', 'Origin':'http://192.168.0.8'}
+        request.credentials_encrypted.return_value = False
+        config = self.web.DATA/'camera-lan.txt'
+        with self.assertRaises(PermissionError):
+            access(request)
+        for setting in ('bad', '0.0.0.0/0','192.168.1.0/24'):
+            config.write_text(setting)
+            with self.assertRaises(PermissionError):
+                access(request)
+        config.write_text('192.168.0.0/24')
+        self.assertEqual(access(request),'lan')
+        request.headers = {'Host':'192.168.0.8','Origin':'http://another.invalid'}
+        with self.assertRaises(PermissionError):
+            access(request)
+        request.headers = {'Host':'unrelated.invalid'}
+        with self.assertRaises(PermissionError):
+            access(request)
+        with patch.object(self.web.socket,'gethostname',return_value='opendlp'):
+            request.headers = {'Host':'opendlp.local'}
+            self.assertEqual(access(request),'lan')
+            request.connection.getsockname.return_value = ('192.168.50.1', 80)
+            with self.assertRaises(PermissionError):
+                access(request)
+        request.headers = {'Host':'192.168.0.8', 'X-Forwarded-For':'192.168.0.21'}
+        request.connection.getsockname.return_value = ('192.168.0.8', 80)
+        request.client_address = ('192.168.50.2', 45782)
+        with self.assertRaises(PermissionError):
+            access(request)
+        self.assertEqual(self.request('/api/camera/status')['access'],'local')
+        self.popen.assert_not_called()
+
+    @unittest.skipIf(sys.platform == 'win32','Pi uses POSIX pipes')
+    def test_observation_never_holds_stop_lock_and_discards_late_image(self):
+        done, reading, release = threading.Event(), threading.Event(), threading.Event()
+        self.worker.wait.side_effect = lambda: done.wait(5)
+        writers = []
+        def spawn(command, **kwargs):
+            writers.append(os.dup(kwargs['pass_fds'][0]))
+            return self.worker
+        self.popen.side_effect = spawn
+        payload = dict(source='test',seconds=10)
+        self.request('/api/preview',payload)
+        payload['expected_image_sha256'] = json.loads(self.response_headers['X-Image-Meta'])['sha256']
+        payload['observe'] = dict(share=True, fps=1)
+        start = self.request('/api/start',payload)
+        data = dict(observer=start['observer'])
+        self.assertNotIn(start['observer'],(self.web.DATA/'job.json').read_text())
+        self.assertNotIn('observer',self.request('/api/status'))
+        url = '/api/camera/observe'
+        results = []
+        def delayed(request,guard):
+            self.assertTrue(guard())
+            reading.set()
+            release.wait(3)
+            self.assertFalse(guard())
+            return dict(jpeg='late')
+        try:
+            with patch.object(self.web.camera.worker,'capture',side_effect=delayed) as capture:
+                self.assertIn('wait_ms',self.request(url,data))
+                capture.assert_not_called()
+                os.write(writers[0],b'H')
+                thread = threading.Thread(target=lambda:results.append(self.request(url,data)))
+                thread.start()
+                self.assertTrue(reading.wait(2))
+                self.request('/api/stop',{})
+                self.worker.terminate.assert_called_once()
+                release.set()
+                thread.join(2)
+                self.assertEqual(results,[dict(ended=True)])
+        finally:
+            release.set()
+            done.set()
+            os.close(writers[0])
 
     def test_editor_preview_matches_saved_exposure_image(self):
         payload = {'source': 'checkerboard', 'editor': {'scale': 40, 'rotation': 25, 'x': 10, 'invert': True}}

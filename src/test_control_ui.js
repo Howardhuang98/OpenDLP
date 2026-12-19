@@ -7,7 +7,9 @@ const html=readFileSync(join(__dirname,'control.html'),'utf8');
 const script=html.match(/<script>([\s\S]*?)<\/script>/)[1];
 
 test('software branding is OpenDLP in the initial title and page header',()=>{
-    assert.match(html,/<title>OpenDLP v0\.2 · 投影<\/title>/);
+    const version=readFileSync(join(__dirname,'..','VERSION'),'utf8').trim();
+    assert.ok(html.includes(`<title>OpenDLP ${version} · 投影</title>`));
+    assert.ok(html.includes(`<small id="version-label">${version}</small>`));
     assert.match(html,/<h1>OpenDLP<\/h1>/);
     assert.ok(!html.includes('DLP Control'));
     assert.ok(!html.includes('WISE DLP'));

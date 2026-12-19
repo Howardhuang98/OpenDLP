@@ -10,7 +10,7 @@
 
 可直接复制，并填写地址：
 
-> 请通过 SSH 将本项目 OpenDLP 部署到我提供的树莓派地址，使用原有服务账号。先完整阅读 `deploy/AI_DEPLOY.md`、`deploy/README.md` 和 `deploy/ADVANCED.md`，检查目标身份、连接恢复方式和旧服务，先报告检查结果。使用 `deploy/package.py` 制作当前工作区部署包、核对两端 SHA-256，按 check → install → verify 执行。保留标定、Wi-Fi 配置、历史记录、日志与已有服务环境变量。不要曝光、运行硬件自检、重启树莓派、修改密码、放宽 sudo/polkit/firewall 或更改网络配置。需要安装软件、授权 80 端口或重启热点时，先说明风险让我确认；缺少权限、任务运行、状态不明或 SSH 主机身份不符就停止。确认现场关光、进入维护窗口后才安装。部署后报告备份 ID、实际访问地址、验证项及未验证项；失败不要盲目重试或删备份。
+> 请通过 SSH 将本项目 OpenDLP 部署到我提供的树莓派地址，使用原有服务账号。先完整阅读 `deploy/AI_DEPLOY.md`、`deploy/README.md` 和 `deploy/ADVANCED.md`，检查目标身份、连接恢复方式和旧服务，先报告检查结果。使用 `deploy/stage.py` 调用 `deploy/package.py` 打包当前工作区、暂存并核对两端 SHA-256，按 check → install → verify 执行。保留标定、Wi-Fi 配置、历史记录、日志与已有服务环境变量。不要曝光、运行硬件自检、修改密码、放宽 sudo/polkit/firewall 或更改网络配置。需要安装软件、修改启动文件或权限、授权 80 端口、重启树莓派或热点时，先说明风险让我确认；缺少权限、任务运行、状态不明或 SSH 主机身份不符就停止。确认现场关光、进入维护窗口后才安装。部署后报告备份 ID、实际访问地址、验证项及未验证项；失败不要盲目重试或删备份。
 
 ## 1. 连接与安全边界
 
@@ -21,7 +21,11 @@
 - 热点停止会断开热点 SSH，并可能重新应用已有网络偏好。即使从上游 Wi-Fi 登录也不能保证不中断。需要有线或本地恢复方式，并在持续会话内安装。
 - 以原普通用户执行；端口归属只读检查及固定系统热点操作使用已有授权下的 `sudo -n`。即使没有热点，预检查也需要该授权。禁止 `sudo python3 wise_deploy.py`。
 
-## 2. 本机打包（不会连接树莓派）
+## 2. 选择暂存方式
+
+**当前源码首选**　先按[新手教程](README.md#2-连接并确认身份)交互核对主机密钥与账号。Mac 用 `python3 deploy/stage.py "$piTarget"`，PowerShell 用 `python deploy/stage.py $piTarget`。仅支持普通用户名加 IPv4 或主机名。使用一次 SSH 连接，主机密钥须已记录。脚本调用 `package.py`，在新私有目录核对整包 SHA-256 后才解压。记录本机摘要、`release.zip: OK` 和 `STAGE OK` 后完整的 `bundle` 路径。成功后跳到第 4 节。失败时保留现场，不从残缺目录继续。
+
+**手工分步处理**
 
 在项目根目录，用一个未使用的文件名：
 
@@ -59,6 +63,8 @@ python3 deploy/wise_deploy.py --help
 
 ## 4. 依赖和权限（单独审批）
 
+首装先核对系统版本、有效 GPIO 后端和板卡接线。Zero 2 W 使用 2.4 GHz Wi-Fi；主机名无法解析时让用户核对路由器分配的 IP，不能跳过 SSH 主机校验。保留可用的 `python3-rpi-lgpio`。备份当前启动文件后再启用接口，不写入旧镜像的 PARTUUID。标准板 BCM 7 用作 SPI_RDY，先确认无其他设备需要 CS1，再按[单片选配置](README.md#gpio-7-冲突)保留 CS0。接口、组权限、缓冲区可在一次经确认的重启后核对。记录启动备份目录，与应用备份分开。
+
 按 `deploy/ADVANCED.md` 第 2 节检查 Python 依赖、GPIO/I²C/SPI 权限、authbind 80 授权、用户 linger 及已有服务。脚本不安装软件。需要变更时先说明并取得确认，再使用文档中的最小变更；不得新增 NOPASSWD、全局 Python capability 或全局低端口放行。
 
 Wi-Fi 的 `DLP_ALLOW_WIFI_SWITCH=1`、NetworkManager 权限和 DBus 依赖沿用已有配置，不自动开启。首次创建热点也是单独授权操作，见 `docs/concurrent-wifi.md`。没有系统热点服务时只部署网页，不宣称热点已配置。
@@ -73,7 +79,7 @@ Environment 覆盖配置（Wi-Fi／TLS 等）原位保留，不打印内容。�
 python3 deploy/wise_deploy.py check
 ```
 
-检查树莓派身份、服务布局、依赖、设备访问、linger、80 授权、完整性、80/8080 监听者归属、任务空闲及独立硬件工作进程。端口被其他服务占用、原服务在线但状态未知、有任务或特殊覆盖时拒绝安装。不调用投影、自检或网络写接口。
+检查树莓派身份、服务布局、依赖、设备访问、linger、80 授权、完整性、80/8080 监听者归属、任务空闲及独立硬件工作进程。检查实际 SPI 缓冲区和 GPIO 7 归属。遇到 `ownership unverified` 时先手工核对，不能只凭 `CHECK OK` 继续。端口被其他服务占用、原服务在线但状态未知、有任务或特殊覆盖时拒绝安装。不调用投影、自检或网络写接口。
 
 维护窗口内使用持续会话。若已有 `tmux`，可由用户建立会话；缺失需先审批安装。在该会话内完成 sudo 授权和部署，避免 SSH 断开终止进程：
 

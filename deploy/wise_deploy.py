@@ -84,6 +84,37 @@ def read_status(port):
     return value
 
 
+def check_spi():
+    """Inspect the running kernel and GPIO metadata without requesting any lines."""
+    size = Path('/sys/module/spidev/parameters/bufsiz')
+    try:
+        actual = int(size.read_text().strip())
+    except (OSError, ValueError) as exc:
+        raise RuntimeError(f'Cannot read active SPI buffer size at {size}; check spidev and reboot status') from exc
+    if actual < 65536:
+        raise RuntimeError(f'SPI buffer is {actual} bytes; need at least 65536. Check spidev.bufsiz=65536 '
+                           'in cmdline.txt and reboot when safe (deploy/README.md)')
+
+    # v1 prints the consumer in quotes and [used]; v2 prints consumer="...".
+    # A second spidev node alone is not proof of a conflict: CS1 can be remapped.
+    try:
+        lines = run('gpioinfo').splitlines()
+    except (OSError, RuntimeError, subprocess.TimeoutExpired):
+        lines = []
+    pins = [line for line in lines if re.match(r'^\s*line\s+7:\s+"(?:GPIO7|SPI_CE1_N)"\s', line)]
+    if len(pins) != 1:
+        print('WARNING: GPIO7 (SPI_RDY) ownership unverified. Check gpioinfo (gpiod) and GPIO permissions '
+              'before proceeding; see deploy/README.md.', file=sys.stderr)
+        return
+    pin = pins[0]
+    if re.search(r'\bspi0[ ._-]+(?:cs)?1\b', pin, re.I):
+        raise RuntimeError('GPIO7 (SPI_RDY) is busy: spi0 CS1. Keep CS0 on GPIO8. If CS1 is unused, '
+                           'see dtoverlay=spi0-1cs,cs0_pin=8 in deploy/README.md and reboot when safe.')
+    if 'consumer=' in pin or '[used]' in pin or re.search(r'\boutput\b', pin):
+        raise RuntimeError('GPIO7 (SPI_RDY) is in use or configured as an output. '
+                           'Inspect gpioinfo and wiring; do not force the pin.')
+
+
 class Deployment:
     def __init__(self, home, source):
         self.home = home
@@ -165,7 +196,7 @@ class Deployment:
                 cmd = (proc/'cmdline').read_bytes().split(b'\0')
             except (OSError, ProcessLookupError):
                 continue
-            if any(arg.endswith((b'/exposure_worker.py', b'/check_startup.py')) or arg in (b'exposure_worker.py', b'check_startup.py') for arg in cmd):
+            if any(arg.endswith((b'/exposure_worker.py', b'/check_startup.py', b'/camera_worker.py')) or arg in (b'exposure_worker.py', b'check_startup.py', b'camera_worker.py') for arg in cmd):
                 raise RuntimeError('A hardware worker is still running; do not deploy')
         return own_ports[0] if own_ports else None
 
@@ -180,10 +211,16 @@ class Deployment:
         for device in ['/dev/i2c-1', '/dev/spidev0.0']:
             if not os.access(device, os.R_OK | os.W_OK):
                 raise RuntimeError(f'Hardware interface missing or inaccessible: {device}; configure and re-login before deployment')
-        # Discover modules without importing GPIO or initializing the hardware.
-        run('/usr/bin/python3', '-c',
-            "import importlib.util; mods=['PIL','numpy','RPi','smbus','spidev']; missing=[m for m in mods if importlib.util.find_spec(m) is None]; assert not missing, 'Missing dependencies: '+str(missing)")
         port = self.idle_port()
+        check_spi()
+        # find_spec on the submodule only imports the RPi namespace, never the GPIO driver.
+        missing = run('/usr/bin/python3', '-c',
+                      "from importlib.util import find_spec\n"
+                      "for name in ('PIL', 'numpy', 'RPi.GPIO', 'smbus', 'spidev'):\n"
+                      "    if not find_spec(name.partition('.')[0]) or not find_spec(name): print(name)")
+        if missing:
+            raise RuntimeError('Missing system Python modules: ' + ', '.join(missing.splitlines())
+                               + '. See deploy/README.md.')
         for name in files:
             if name.startswith('src/') and name.endswith('.py'):
                 compile((self.source/name).read_text(encoding='utf-8'), name, 'exec')

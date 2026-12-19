@@ -216,7 +216,8 @@ class TransactionTests(unittest.TestCase):
     def setUp(self):
         self.folder = tempfile.TemporaryDirectory()
         self.addCleanup(self.folder.cleanup)
-        base = Path(self.folder.name)
+        # macOS temporary paths may start with the /var symlink. Keep production path checks strict.
+        base = Path(self.folder.name).resolve()
         self.root = base/'app'
         (self.root/'control_data').mkdir(parents=True)
         (self.root/'VERSION').write_text('v0.1')
@@ -294,11 +295,11 @@ class SimulationTests(unittest.TestCase):
         now = [0]
         model = SimulatedOTA(clock=lambda: now[0])
         with self.assertRaises(RuntimeError):
-            model.install({'confirm': True, 'version': 'v0.3'})
+            model.install({'confirm': True, 'version': 'v0.4'})
         self.assertTrue(model.check()['available'])
         with self.assertRaises(ValueError):
             model.install({})
-        self.assertEqual(model.install({'confirm': True, 'version': 'v0.3'})['phase'], 'downloading')
+        self.assertEqual(model.install({'confirm': True, 'version': 'v0.4'})['phase'], 'downloading')
         with self.assertRaises(RuntimeError):
             model.check()
         now[0] = 3

@@ -1,0 +1,104 @@
+"""Bounded IPC for the optional Raspberry Pi camera worker."""
+import json
+import os
+from pathlib import Path
+import select
+import subprocess
+import sys
+import time
+
+CAMERA_PEAK_LIMIT_MIB = 128
+
+
+def check_camera_peak(peak_kib):
+    if peak_kib > CAMERA_PEAK_LIMIT_MIB * 1024:
+        raise RuntimeError(f'相机进程峰值 {peak_kib} KiB 超出 {CAMERA_PEAK_LIMIT_MIB} MiB 上限，已停止采集')
+
+
+def resources(warm=False):
+    available = int(next(line for line in Path('/proc/meminfo').read_text().splitlines()
+                         if line.startswith('MemAvailable:')).split()[1])//1024
+    temp = int(Path('/sys/class/thermal/thermal_zone0/temp').read_text())/1000
+    if temp >= 75 or available < (112 if warm else 160):
+        raise RuntimeError('温度过高或内存余量不足，已暂停采集')
+    flags = subprocess.check_output(['vcgencmd','get_throttled'], timeout=1, text=True)
+    if int(flags.partition('=')[2],0) & 15:
+        raise RuntimeError('检测到欠压或降频，已暂停采集')
+    return available, temp
+
+
+class CameraProcess:
+    def __init__(self):
+        self.child = None
+        self.next_frame = 0
+
+    def running(self):
+        return self.child is not None and self.child.poll() is None
+
+    def release(self):
+        p = self.child
+        if p is not None:
+            p.stdin.close()
+            try:
+                p.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                p.kill()
+                p.wait(timeout=1)
+                raise RuntimeError('相机未正常退出，请检查相机状态')
+            finally:
+                p.stdout.close()
+            self.child = None
+
+    def capture(self, request, guard=None):
+        start = time.monotonic()
+        try:
+            available,temp = resources(guard is not None and self.running())
+            if start < self.next_frame:
+                raise RuntimeError('请降低采集频率')
+            if not self.running():
+                self.release()
+                self.child = subprocess.Popen(
+                    [sys.executable,'-u',str(Path(__file__).with_name('camera_worker.py'))],
+                    stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                    env=dict(os.environ, OPENBLAS_NUM_THREADS='1', OMP_NUM_THREADS='1'), bufsize=0)
+                if not select.select([self.child.stdout], [], [], 4)[0]:
+                    raise RuntimeError('相机启动超时')
+                ready = self.child.stdout.readline(1024)
+                if ready != b'READY\n':
+                    raise ValueError(json.loads(ready or b'{}').get('error','相机启动失败'))
+            p = self.child
+            if guard is not None and not guard():
+                self.release()
+                return None
+            message = json.dumps(request).encode()+b'\n'
+            if len(message)>2048 or p.stdin.write(message) != len(message):
+                raise ValueError('相机请求过大')
+            out = bytearray()
+            while not out.endswith(b'\n'):
+                timeout = start+6-time.monotonic()
+                if timeout<=0 or not select.select([p.stdout],[],[],timeout)[0]:
+                    raise RuntimeError('相机响应超时')
+                chunk = os.read(p.stdout.fileno(),16384)
+                if not chunk or len(out)+len(chunk)>96000:
+                    raise RuntimeError('相机进程退出或响应异常')
+                out.extend(chunk)
+            report = json.loads(out)
+            if 'error' in report:
+                raise ValueError(report['error'])
+            check_camera_peak(report['peak_kib'])
+            if request['purpose'] != 'preview':
+                self.release()
+            focus = guard is None and request['purpose'] == 'preview'
+            interval_ms = 1000 if temp >= 70 else (100 if focus else 500)
+            # CameraSession enforces the focus interval from request start.
+            # Keep the existing post-capture cooldown for UV and measurements.
+            if not focus:
+                self.next_frame = time.monotonic()+(0.95 if temp>=70 else 0.45)
+            return dict(report, available_mib=available, temperature=temp,
+                        interval_ms=interval_ms,
+                        elapsed_ms=round((time.monotonic()-start)*1000,1))
+        except Exception as exc:
+            self.release()
+            if isinstance(exc,(RuntimeError,ValueError)):
+                raise
+            raise RuntimeError('采集不可用，请检查相机与系统监控接口') from exc

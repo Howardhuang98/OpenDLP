@@ -1,5 +1,6 @@
 """Portable deployment tests: filesystem fixtures only; all OS/service calls mocked."""
 from contextlib import contextmanager
+import hashlib
 import importlib.util
 import io
 import json
@@ -12,12 +13,13 @@ import zipfile
 import package
 import wise_deploy as wd
 import prepare_release
+import stage
 
 
 class PackageTests(unittest.TestCase):
     def test_prepare_ota_attachments_without_publishing(self):
         with tempfile.TemporaryDirectory() as folder:
-            directory = Path(folder)/'release'
+            directory = Path(folder).resolve()/'release'
             digest = prepare_release.prepare(directory)
             self.assertTrue((directory/'wise-dlp-update.zip').is_file())
             self.assertEqual((directory/'wise-dlp-update.zip.sha256').read_text().split()[0], digest)
@@ -26,17 +28,17 @@ class PackageTests(unittest.TestCase):
 
     def test_real_bundle_hashes_exclusions_and_no_overwrite(self):
         with tempfile.TemporaryDirectory() as folder:
-            archive = Path(folder)/'release.zip'
+            archive = Path(folder).resolve()/'release.zip'
             digest, count = package.build(package.ROOT, archive)
             self.assertEqual(len(digest), 64)
             self.assertGreater(count, 20)
-            source = Path(folder)/'bundle'
+            source = Path(folder).resolve()/'bundle'
             with zipfile.ZipFile(archive) as z:
                 # Rebranding must remain installable by existing v0.2 updaters.
                 self.assertEqual(json.loads(z.read('manifest.json'))['software'], 'WISE DLP')
                 self.assertIn(b'<h1>OpenDLP</h1>', z.read('src/control.html'))
                 self.assertFalse(any(Path(n).name.startswith('test_') for n in z.namelist()))
-                for required in ('deploy/wise_deploy.py', 'deploy/package.py',
+                for required in ('deploy/wise_deploy.py', 'deploy/package.py', 'deploy/stage.py',
                                  'deploy/prepare_release.py', 'src/check_startup.py',
                                  'src/network/uninstall-hotspot.sh', 'LICENSE'):
                     self.assertIn(required, z.namelist())
@@ -52,9 +54,9 @@ class PackageTests(unittest.TestCase):
 
     def test_manifest_path_traversal_and_missing_files_rejected(self):
         with tempfile.TemporaryDirectory() as folder:
-            archive = Path(folder)/'release.zip'
+            archive = Path(folder).resolve()/'release.zip'
             package.build(package.ROOT, archive)
-            source = Path(folder)/'bundle'
+            source = Path(folder).resolve()/'bundle'
             with zipfile.ZipFile(archive) as z:
                 z.extractall(source)
             manifest = source/'manifest.json'
@@ -70,11 +72,85 @@ class PackageTests(unittest.TestCase):
                 wd.verify_bundle(source)
 
 
+class StageTests(unittest.TestCase):
+    def test_one_verified_ssh_stream_checks_hash_before_extracting(self):
+        def inspect(args, stdin, check):
+            self.assertEqual(args[:-1], ['ssh', '-T', '-o', 'StrictHostKeyChecking=yes', 'hao@pi.local'])
+            self.assertTrue(check)
+            data = stdin.read()
+            self.assertTrue(zipfile.is_zipfile(io.BytesIO(data)))
+            script = args[-1]
+            self.assertIn('mktemp -d', script)
+            self.assertIn(hashlib.sha256(data).hexdigest(), script)
+            self.assertLess(script.index('sha256sum -c -'), script.index('python3 -m zipfile'))
+            self.assertNotIn('sudo', script)
+            self.assertNotIn('systemctl', script)
+            self.assertNotIn('dlp-test', script)
+
+        with tempfile.TemporaryDirectory() as folder, patch.object(stage.subprocess, 'run', side_effect=inspect) as ssh, \
+                patch('sys.stdout', new_callable=io.StringIO):
+            stage.stage('hao@pi.local', Path(folder))
+            ssh.assert_called_once()
+
+    def test_failed_ssh_stops_and_keeps_local_archive(self):
+        failure = stage.subprocess.CalledProcessError(1, 'ssh')
+        with tempfile.TemporaryDirectory() as folder, patch.object(stage.subprocess, 'run', side_effect=failure), \
+                patch('sys.stdout', new_callable=io.StringIO) as output:
+            with self.assertRaises(stage.subprocess.CalledProcessError):
+                stage.stage('hao@192.168.1.25', Path(folder))
+            self.assertNotIn('Next:', output.getvalue())
+            self.assertEqual(len(list(Path(folder).glob('*.zip'))), 1)
+
+    def test_invalid_destination_rejected_before_build_or_transfer(self):
+        with patch.object(package, 'build') as build, patch.object(stage.subprocess, 'run') as ssh:
+            for target in ['-oProxyCommand=other', 'pi@host x', 'user@host;cmd', 'a@', '']:
+                with self.assertRaises(ValueError):
+                    stage.stage(target)
+            build.assert_not_called()
+            ssh.assert_not_called()
+
+
+class SpiChecksTests(unittest.TestCase):
+    def test_default_double_cs_blocks_before_install(self):
+        for line in ('line 7: "GPIO7" output active-low consumer="spi0 CS1"',
+                     ' line   7: "SPI_CE1_N" "spi0 CS1" output active-low [used]'):
+            with patch.object(Path, 'read_text', return_value='65536\n'), patch.object(wd, 'run', return_value=line):
+                with self.assertRaisesRegex(RuntimeError, 'GPIO7.*spi0 CS1.*spi0-1cs'):
+                    wd.check_spi()
+
+    def test_free_gpio7_and_other_chip_selects(self):
+        for line in ('line 7: "GPIO7" input', 'line 7: "SPI_CE1_N" unused input active-high'):
+            info = line + '\nline 8: "GPIO8" output consumer="spi0 CS0"\nline 17: "GPIO17" output consumer="spi0 CS1"'
+            with patch.object(Path, 'read_text', return_value='65536'), patch.object(wd, 'run', return_value=info) as run:
+                wd.check_spi()
+                run.assert_called_once_with('gpioinfo')
+
+    def test_other_consumer_is_not_diagnosed_as_spi(self):
+        with patch.object(Path, 'read_text', return_value='65536'), \
+                patch.object(wd, 'run', return_value='line 7: "GPIO7" input consumer="other"'):
+            with self.assertRaisesRegex(RuntimeError, 'GPIO7.*in use'):
+                wd.check_spi()
+
+    def test_unknown_ownership_warns(self):
+        for info in ('', 'line 7: "GPIO7" input\nline 7: "GPIO7" output', FileNotFoundError()):
+            with patch.object(Path, 'read_text', return_value='65536'), \
+                    patch.object(wd, 'run', side_effect=[info]), patch('sys.stderr', new_callable=io.StringIO) as err:
+                wd.check_spi()
+                self.assertIn('ownership unverified', err.getvalue())
+
+    def test_short_or_unknown_effective_buffer_stops_check(self):
+        for size in ('4096', '', 'unknown', FileNotFoundError()):
+            with patch.object(Path, 'read_text', side_effect=[size]), patch.object(wd, 'run') as run:
+                with self.assertRaisesRegex(RuntimeError, 'SPI buffer'):
+                    wd.check_spi()
+                run.assert_not_called()
+
+
 class TransactionTests(unittest.TestCase):
     def setUp(self):
         self.folder = tempfile.TemporaryDirectory()
         self.addCleanup(self.folder.cleanup)
-        self.root = Path(self.folder.name)
+        self.root = Path(self.folder.name).resolve()
         self.home = self.root/'home'
         self.home.mkdir()
         self.source = self.root/'source'
@@ -246,6 +322,25 @@ class TransactionTests(unittest.TestCase):
 
 
 class ReadOnlyGuardsTests(unittest.TestCase):
+    def test_install_stops_before_backup_when_gpio7_is_owned(self):
+        d = wd.Deployment(Path('/home/test'), Path('/stage'))
+        def system(*args):
+            if args[0] == 'loginctl':
+                return 'yes'
+            if args[0] == 'gpioinfo':
+                return 'line 7: "GPIO7" output active-low consumer="spi0 CS1"'
+            self.assertEqual(args, ('sudo', '-n', 'true'))
+            return ''
+
+        with patch.object(d, 'environment'), patch.object(d, 'idle_port', return_value=None), \
+                patch.object(wd, 'verify_bundle', return_value={}), patch.object(wd, 'run', side_effect=system), \
+                patch.object(wd.os, 'getuid', return_value=1000, create=True), patch.object(wd.os, 'access', return_value=True), \
+                patch.object(Path, 'is_file', return_value=True), patch.object(Path, 'read_text', return_value='65536'), \
+                patch.object(d, 'locked') as lock:
+            with self.assertRaisesRegex(RuntimeError, 'GPIO7.*spi0 CS1'):
+                d.install(confirm_idle=True)
+            lock.assert_not_called()
+
     def test_missing_unit_is_distinct_from_unavailable_systemd(self):
         with patch.object(wd, 'run', return_value='LoadState=not-found\nActiveState=inactive'):
             self.assertEqual(wd.unit_value(wd.WEB, 'ActiveState'), 'inactive')

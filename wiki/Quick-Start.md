@@ -32,7 +32,7 @@ python src/simulate_control.py --port 8082
 
 标定、默认参数保存在 `src/simulation_data/settings.json`。虚拟网络和任务日志随模拟服务重启清空；多个标签页共用一个服务任务。
 
-**本地待发布功能**：CLI 模拟曝光历史保存在 `src/simulation_data/history.sqlite3`，重启保留。同一数据目录不要同时运行多个模拟服务，不同端口不隔离数据库。机器状态读取运行模拟服务的电脑，而非树莓派。
+**v0.3**　CLI 模拟曝光历史保存在 `src/simulation_data/history.sqlite3`，重启保留。同一数据目录不要同时运行多个模拟服务，不同端口不隔离数据库。机器状态读取运行模拟服务的电脑，而非树莓派。
 
 修改 HTML 后刷新浏览器；修改 Python 后停止并重新启动服务，再刷新浏览器。
 

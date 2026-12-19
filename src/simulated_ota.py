@@ -18,8 +18,8 @@ class SimulatedOTA:
         messages = {'downloading': '模拟下载中…（不连接 GitHub）', 'installing': '模拟安装中…（不修改文件）',
                     'verifying': '模拟启动检查中…（不重启服务）', 'done': '模拟更新完成；没有安装任何软件',
                     'idle': '发现演示版本，可体验安装流程' if self.checked else '点击检查更新，演示完整流程'}
-        return dict(simulation=True, repository='Howardhuang98/OpenDLP', current='v0.2',
-                    latest='v0.3' if self.checked else None, notes='仅为演示，不代表 GitHub 存在此版本。' if self.checked else '',
+        return dict(simulation=True, repository='Howardhuang98/OpenDLP', current='v0.3',
+                    latest='v0.4' if self.checked else None, notes='仅为演示，不代表 GitHub 存在此版本。' if self.checked else '',
                     enabled=True, busy=active, phase=phase, available=self.checked and not self.done,
                     message=messages[phase], transaction=None)
 
@@ -35,7 +35,7 @@ class SimulatedOTA:
         state = self.status()
         if state['busy'] or not state['available']:
             raise RuntimeError('请先检查更新，或等待模拟更新完成')
-        if payload.get('confirm') is not True or payload.get('version') != 'v0.3':
+        if payload.get('confirm') is not True or payload.get('version') != state['latest']:
             raise ValueError('请确认安装演示版本')
         self.started = self.clock()
         return self.status()
