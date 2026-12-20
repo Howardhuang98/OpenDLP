@@ -2,6 +2,14 @@
 
 PCB 与 3D 结构集中存放在这里，软件仍位于根目录 `src/`。硬件设计不进入树莓派 SSH／OTA 安装包。
 
+## 当前进度：未完成
+
+本次保存树莓派 Zero 2 W 转接板的阶段性设计，不是可生产版本。
+
+- 原理图、PCB 和工程配置仍在调整；已补入项目内 `Connector:USB_A` 符号，USB 接线、具体插座封装和供电路径待确认。
+- 机械结构仍待更新；`mechanical/holder-v2-pcb-nuts.stl` 作为当前草稿快照保存，未确认与可编辑源文件及当前 PCB 一致。
+- 下次继续核对接口、布线、安装孔、连接器避让和装配，再进行 ERC／DRC 与机械检查。既有制造输出未重新生成，不用于代表这次设计。
+
 ```text
 hardware/
 ├── pcb/
@@ -15,7 +23,8 @@ hardware/
 │   ├── fabrication-toolkit-options.json
 │   └── README.upstream.md    原始说明，供来源追溯
 └── mechanical/
-    └── holder.FCStd          FreeCAD 结构源文件
+    ├── holder.FCStd          FreeCAD 结构源文件
+    └── holder-v2-pcb-nuts.stl 结构草稿快照，待更新与核对
 ```
 
 ## 打开方式

@@ -28,9 +28,9 @@
   "files": [
     {
       "kind": "symbol_library",
-      "source": "PCB-v1.kicad_sch/lib_symbols",
+      "source": "PCB-v1.kicad_sch/lib_symbols; USB_A added from installed KiCad 10 official share/kicad/symbols/Connector.kicad_sym",
       "path": "libs/symbols/Connector.kicad_sym",
-      "sha256": "3de2995b8d6de0d849cefca8d9e5259f9655bcc329bce34084404ee30cdef449"
+      "sha256": "cb367bf0c9d533967fa4ab736ab00c2ffc0fd147ed0da7682a562ad1ecbc9068"
     },
     {
       "kind": "symbol_library",

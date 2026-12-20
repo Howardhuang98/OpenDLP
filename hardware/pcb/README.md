@@ -8,7 +8,7 @@
 | --- | --- |
 | [PCB-v1.kicad_sch](PCB-v1.kicad_sch) | 原理图 |
 | [PCB-v1.kicad_pcb](PCB-v1.kicad_pcb) | PCB 布局、布线及板内封装 |
-| `libs/symbols/` | 从原理图内嵌数据提取的 7 个项目符号库，共 16 个符号 |
+| `libs/symbols/` | 7 个项目符号库：16 个原理图快照符号，加官方 `Connector:USB_A`，共 17 个符号 |
 | `libs/footprints/` | 17 个所需封装，覆盖 PCB、原理图及符号默认值 |
 | `libs/3dmodels/` | 已收集的 9 个 STEP 模型；还有 3 个原始缺失模型待补齐 |
 | [libs/README.md](libs/README.md) | 依赖来源、缺失清单与校验方式 |
