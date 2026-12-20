@@ -304,7 +304,7 @@ class VisionTests(unittest.TestCase):
             self.act('recheck', confirm_uv=True, seconds=1, pwm=50)
 
     def test_manual_correspondences_save_reload_and_independent_validation(self):
-        h, _ = g.coarse(g.difference(g.synthetic(g.targets('codes')[0]), g.synthetic()))
+        h, _, _ = g.coarse(g.difference(g.synthetic(g.targets('codes')[0]), g.synthetic()))
         def pairs(points):
             return g.np.c_[points, g.project(h, points)].tolist()
         fits = pairs([(800, 400), (1700, 400), (1700, 1000), (800, 1000)])
@@ -361,6 +361,71 @@ class VisionTests(unittest.TestCase):
         self.act('reset', confirm=True)
         self.assertFalse(self.path.exists())
 
+    def test_partial_charuco_and_radial_correction_through_saved_workflow(self):
+        # Render a distorted sensor with OpenCV's inverse model, independent
+        # of the coefficient solver. Only part of the board is in this camera.
+        real = g.synthetic
+        yy, xx = g.np.indices(g.SENSOR[::-1], g.np.float32)
+        pixels = g.np.stack((xx, yy), axis=-1).reshape(-1, 1, 2)
+        for k in (-.06, .08):
+            coords = g.cv.undistortPointsIter(pixels, g.K, g.np.array([k,0.,0.,0.]), None, g.K,
+                                              (3, 20, 1e-5)).reshape(*g.SENSOR[::-1], 2)
+            def distorted(*args, **kwargs):
+                frame = real(*args, **kwargs)
+                return Image.fromarray(g.cv.remap(g.np.asarray(frame), coords, None, g.cv.INTER_LINEAR,
+                                                   borderMode=g.cv.BORDER_REPLICATE))
+            with self.subTest(k=k), patch.object(g, 'synthetic', side_effect=distorted):
+                first = self.act('codes')
+                model = first['radial']
+                self.assertTrue(12 <= model['corners'] < 128)
+                self.assertAlmostEqual(model['k1'], k, delta=.001)
+                self.assertLess(model['after_px'], .2)
+                self.assertGreater(model['before_px'], 1)
+                with patch.object(g, 'radial_fit', side_effect=AssertionError('must use frozen model')):
+                    self.act('squares')
+                    result = self.act('crosses')
+                    self.assertLess(result['max_px'], .4)
+                    self.assertEqual(self.act('save')['saved']['radial'], model)
+                    self.vision = VisionAlignment(self.path, simulation=True)
+                    self.assertTrue(self.act('recheck')['passed'])
+                    with patch.object(g, 'rectify', wraps=g.rectify) as rectified:
+                        self.assertIn('photo', self.act('photo'))
+                        photo = g.np.asarray(rectified.call_args.args[0], float)
+                        reference = g.np.asarray(real(sample=True), float)
+                        self.assertLess(g.np.abs(photo-reference)[100:-100,100:-100].mean(), 2.)
+                    scale = self.act('scale', dx=10, dy=8)
+                    self.assertAlmostEqual(scale['sx'], .04, delta=.0001)
+                    self.assertAlmostEqual(scale['sy'], .04, delta=.0001)
+                manual = self.act('manual-frame')
+                self.assertEqual(manual['radial'], model)
+                self.assertEqual(len(manual['targets']), 76)
+
+    def test_old_and_corrupt_models_never_silently_use_uncorrected_alignment(self):
+        self.calibrate()
+        record = json.loads(self.path.read_text())
+        self.assertEqual(record['radial']['k1'], 0.)
+        legacy = dict(record, schema=1)
+        legacy.pop('radial')
+        for invalid in [legacy, dict(record, radial=None),
+                        *(dict(record, radial=dict(record['radial'], k1=k)) for k in (True, -.2, 1, float('nan')))]:
+            content = json.dumps(invalid)
+            self.path.write_text(content)
+            self.vision = VisionAlignment(self.path, simulation=True)
+            self.assertIsNone(self.vision.saved)
+            self.assertIn('去畸变', self.vision.warning)
+            with self.assertRaisesRegex(ValueError, '先保存'):
+                self.act('photo')
+            self.assertEqual(self.path.read_text(), content)
+
+    def test_insufficient_radial_coverage_and_outlier_are_rejected(self):
+        points = g.np.array([(x,y) for x in range(200,1200,180) for y in range(150,920,180)], float)
+        with self.assertRaisesRegex(ValueError, '分布不足'):
+            g.radial_fit(points, points*.15 + [500,400])
+        shifted = points.copy()
+        shifted[5] += 12
+        with self.assertRaisesRegex(ValueError, '残差过大'):
+            g.radial_fit(points, shifted)
+
     def test_missing_contrast_saturation_and_occlusion(self):
         dark = g.synthetic()
         for image in (dark, Image.new('L',g.SENSOR,255), Image.new('L',(640,512))):
@@ -368,7 +433,7 @@ class VisionTests(unittest.TestCase):
                 g.difference(image,dark)
         with self.assertRaises(ValueError):
             g.coarse(g.np.zeros((1024,1280),dtype='uint8'))
-        h,_ = g.coarse(g.difference(g.synthetic(g.targets('codes')[0]),dark))
+        h, _, _ = g.coarse(g.difference(g.synthetic(g.targets('codes')[0]),dark))
         target,points = g.targets('squares',h)
         x,y = map(int,points[0])
         target.paste(0,(x-60,y-60,x+60,y+60))

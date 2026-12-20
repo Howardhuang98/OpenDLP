@@ -53,7 +53,8 @@ class VisionAlignment:
     def check(self, r):
         g = geometry()
         h = g.np.asarray(r['matrix'], float)
-        if (r['schema'] != 1 or r['simulation'] is not self.simulation or not r['device']
+        k = g.coefficient(r)
+        if (r['simulation'] is not self.simulation or not r['device']
                 or not r['id'] or not isinstance(r['plane'], str) or r['sensor'] != list(g.SENSOR)
                 or r['canvas'] != list(CANVAS) or h.shape != (3, 3) or not g.np.isfinite(h).all()
                 or g.np.linalg.det(h) <= 1e-12
@@ -66,7 +67,9 @@ class VisionAlignment:
         if (not isinstance(poly, list) or not 3 <= len(poly) <= 64
                 or any(not isinstance(p, list) or len(p) != 2 or not 0 <= p[0] < 2560 or not 0 <= p[1] < 1440 for p in poly)
                 or g.area(poly) < 80000 or any(not (0 <= x < 1280 and 0 <= y < 1024)
-                                               for x, y in g.project(h, poly))):
+                                               for x, y in g.project(h, poly))
+                or any(not (0 <= x < 1280 and 0 <= y < 1024)
+                       for x, y in g.raw_points(g.project(h, poly), k))):
             raise ValueError('有效区不正确')
         if r.get('method') == 'iterative':
             p, refinement = r.get('precision'), r.get('refinement')
@@ -181,12 +184,14 @@ class VisionAlignment:
                 frame, device, dark = self.acquire(target, manual, ('recheck', seconds, pwm, r['device']), owned)
             if device != r['device']:
                 raise ValueError('相机与标定时不一致，请重新标定')
-            _, errors = g.measure(g.difference(frame, dark), g.np.asarray(r['matrix']), points, True)
+            k = g.coefficient(r)
+            diff = g.undistort(g.difference(frame, dark), k)
+            _, errors = g.measure(diff, g.np.asarray(r['matrix']), points, True)
             maximum = float(errors.max())
             return dict(calibration_id=r['id'], checked_at=datetime.now(timezone.utc).isoformat(),
                         passed=math.isfinite(maximum) and maximum <= r['tolerance'], max_px=maximum,
                         mean_px=float(errors.mean()), tolerance=r['tolerance'], count=len(points),
-                        points=points, errors_px=errors.tolist(), jpeg=preview(frame)), None
+                        points=points, errors_px=errors.tolist(), jpeg=preview(g.undistort(frame, k))), None
         if action == 'manual-fit':
             r = dict(draft['record'])
             fit_points = g.point_pairs(data.get('fit_points'))
@@ -200,7 +205,7 @@ class VisionAlignment:
             if any(g.cv.pointPolygonTest(fit_region, tuple(map(float, p)), False) < 0 for p in region):
                 raise ValueError('验证点应位于拟合点包围的区域内')
             error = g.np.linalg.norm(g.project(g.np.linalg.inv(h), check_points[:, 2:])-check_points[:, :2], axis=1)
-            r.update(matrix=h.tolist(), region=region.tolist(), footprint=g.overlap(h).tolist(),
+            r.update(matrix=h.tolist(), region=region.tolist(), footprint=g.overlap(h, g.coefficient(r)).tolist(),
                      max_px=float(error.max()), coverage=round(g.area(region)*100/math.prod(CANVAS), 1),
                      method='manual', fit_count=len(fit_points), check_count=len(check_points),
                      correspondences=dict(fit=fit_points.tolist(), check=check_points.tolist()),
@@ -219,6 +224,7 @@ class VisionAlignment:
                 frame, device, _ = self.acquire(None, manual, None, owned)
             if device != self.saved['device'] or frame.size != g.SENSOR:
                 raise ValueError('相机与视觉标定不一致')
+            frame = g.undistort(frame, g.coefficient(self.saved))
             result = g.scale_board(frame, self.saved['matrix'], dx, dy, tolerance)
             return dict(result, jpeg=preview(frame), plane=self.saved['plane']), None
         if action == 'photo':
@@ -229,6 +235,7 @@ class VisionAlignment:
                 frame, device, _ = self.acquire(None, manual, None, owned)
             if device != r['device'] or frame.size != g.SENSOR:
                 raise ValueError('相机与标定时不一致，请重新标定')
+            frame = g.undistort(frame, g.coefficient(r))
             return dict(self.status(), jpeg=preview(g.rectify(frame, r['matrix'])),
                         photo=secrets.token_urlsafe(24)), None
         if action in ('codes', 'manual-frame'):
@@ -236,7 +243,7 @@ class VisionAlignment:
             if not isinstance(plane, str) or not 1 <= len(plane.strip()) <= 48:
                 raise ValueError('请填写工作面名称（最多 48 字）')
             draft = dict(owner=data['session'], manual=manual, record=dict(
-                schema=1, simulation=self.simulation, sensor=list(g.SENSOR), canvas=list(CANVAS),
+                schema=2, simulation=self.simulation, sensor=list(g.SENSOR), canvas=list(CANVAS),
                 id=secrets.token_hex(12), plane=plane.strip(),
                 tolerance=number(data.get('tolerance'), .01, 10, '最大误差（px）')))
             if action == 'codes' and data.get('refine') is True:
@@ -258,12 +265,9 @@ class VisionAlignment:
                 points = opt['checks']
                 target = g.cross_targets(points)
         else:
-            target, points = g.targets('codes' if action == 'manual-frame' else action, draft.get('h'), draft.get('points'))
-        if action == 'manual-frame':
-            for index, (x, y) in enumerate(points):
-                label = Image.new('L', (24, 12), 255)
-                ImageDraw.Draw(label).text((1, 0), str(index), fill=0)
-                target.paste(label.resize((48, 24), Image.Resampling.NEAREST), (x-24, y+72))
+            k = 0. if action in ('codes', 'manual-frame') else g.coefficient(r)
+            target, points = g.targets('codes' if action == 'manual-frame' else action,
+                                       draft.get('h'), draft.get('points'), k)
         if self.simulation:
             frame, device, dark = g.synthetic(target), 'simulated', g.synthetic()
         else:
@@ -282,19 +286,27 @@ class VisionAlignment:
             opt['projections'] += 1
         if not device or r.get('device', device) != device:
             raise ValueError('相机身份改变，请重新标定')
-        if action == 'manual-frame':
-            if frame.size != g.SENSOR:
-                raise ValueError('相机分辨率不匹配')
-            r['device'] = device
-            return dict(jpeg=preview(frame), targets=[(x-.5, y-.5) for x, y in g.TAGS], sensor=list(g.SENSOR)), dict(draft, next='manual-fit')
         diff = g.difference(frame, dark)
-        result = dict(stage=action, jpeg=preview(frame))
+        if action in ('codes', 'manual-frame'):
+            r['device'] = device
+            draft['h'], r['codes'], r['radial'] = g.coarse(diff)
+        k = g.coefficient(r)
+        frame = g.undistort(frame, k)
+        if action == 'manual-frame':
+            # Labels are added after detection, never projected over the board.
+            draw = ImageDraw.Draw(frame)
+            for index, (x, y) in enumerate(g.project(draft['h'], points)):
+                if 0 <= x < frame.width and 0 <= y < frame.height:
+                    draw.text((x, y+14), str(index), anchor='mt', font_size=19,
+                              fill=255, stroke_width=2, stroke_fill=0)
+            return dict(jpeg=preview(frame), targets=points, sensor=list(g.SENSOR),
+                        radial=r['radial']), dict(draft, next='manual-fit')
+        result = dict(stage=action, jpeg=preview(frame), radial=r['radial'])
+        if action != 'codes':
+            diff = g.undistort(diff, k)
         if action in REFINEMENT_STAGES:
             return self.refine(action, diff, points, draft, result)
-        if action == 'codes':
-            r['device'] = device
-            draft['h'], r[action] = g.coarse(diff)
-        else:
+        if action != 'codes':
             draft['h'], errors, observed = g.measure(diff, draft['h'], points, action == 'crosses', observations=True)
             r[action] = len(points)
             result['max_px'] = float(errors.max())
@@ -316,7 +328,7 @@ class VisionAlignment:
                 if not math.isfinite(result['max_px']) or result['max_px'] > r['tolerance']:
                     raise ValueError(f"验证最大误差 {result['max_px']:.3f} px 超出 {r['tolerance']} px，请重新标定")
                 r.update(matrix=draft['h'].tolist(), region=g.hull(points).tolist(),
-                         footprint=g.overlap(draft['h']).tolist(), max_px=result['max_px'],
+                         footprint=g.overlap(draft['h'], k).tolist(), max_px=result['max_px'],
                          coverage=round(g.area(points)*100/math.prod(CANVAS), 1),
                          created=datetime.now(timezone.utc).isoformat())
                 self.check(r)
@@ -343,7 +355,7 @@ class VisionAlignment:
         index = g.TARGET_SIZES.index(opt['square_px'])
         size = g.TARGET_SIZES[min(index+int(shrink), len(g.TARGET_SIZES)-1)]
         _, points = g.refinement_targets(opt['fit_region'], opt['checks'], opt['iteration']+1, size)
-        span = g.camera_target_span(opt['best'], points, size)
+        span = g.camera_target_span(opt['best'], points, size, g.coefficient(draft['record']))
         if span < g.MIN_TARGET_CAMERA_PX:
             opt['stop_reason'] = '相机采样尺寸达到下限'
             opt['limit_detail'] = f'{size} px 方块预计最短成像 {span:.1f} 相机 px，小于 {g.MIN_TARGET_CAMERA_PX:g} px'
@@ -406,10 +418,10 @@ class VisionAlignment:
                 if best['max_px'] > r['tolerance']:
                     raise ValueError(f"最终验证最大误差 {best['max_px']:.3f} px 超出 {r['tolerance']} px，原标定未修改")
                 h = opt['best']
-                r.update(matrix=h.tolist(), region=opt['region'], footprint=g.overlap(h).tolist(),
+                r.update(matrix=h.tolist(), region=opt['region'], footprint=g.overlap(h, g.coefficient(r)).tolist(),
                          coverage=round(g.area(opt['region'])*100/math.prod(CANVAS), 1),
                          created=datetime.now(timezone.utc).isoformat(), **best,
-                         method='iterative', precision=g.precision_estimate(h, opt['region'], opt['sigma_camera_px']),
+                         method='iterative', precision=g.precision_estimate(h, opt['region'], opt['sigma_camera_px'], g.coefficient(r)),
                          refinement=dict(self.refinement_progress(opt), fit_count=opt['best_count'],
                                          check_count=len(points), absolute_gain_px=.005, relative_gain=.02))
                 self.check(r)

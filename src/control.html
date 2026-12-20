@@ -129,7 +129,7 @@ textarea{width:100%;min-height:100px;resize:vertical;font:12px/1.6 ui-monospace,
 .calibration-parameters{margin-top:18px}.calibration-parameters>summary{color:var(--muted);cursor:pointer}
 .calibration-editor{margin-top:20px;padding-top:4px;border-top:1px solid var(--line)}
 .calibration-editor>.mode-picker{flex-wrap:wrap;align-items:center;margin:16px 0}.mode-picker .cancel-edit{margin-left:auto}
-#vision-summary:empty,#vision-error:empty,#cal-current:empty{display:none}
+#vision-radial{white-space:pre-line;font-variant-numeric:tabular-nums}#vision-summary:empty,#vision-error:empty,#cal-current:empty{display:none}
 .settings-layout #vision-steps{font-size:14px}.settings-layout #vision-stats dt{font-size:13px}.settings-layout #vision-stats dd{font-size:18px}
 #vision-data .calibration-data{grid-template-columns:minmax(0,1fr) minmax(0,1.5fr)}
 @media(max-width:600px){.calibration-results{grid-template-columns:1fr;gap:12px}.calibration-results>div{display:flex;justify-content:space-between;gap:16px}.calibration-results dd{margin:0}#vision-data .calibration-data{grid-template-columns:1fr}}
@@ -313,11 +313,11 @@ textarea{width:100%;min-height:100px;resize:vertical;font:12px/1.6 ui-monospace,
 <div id="vision-editor" class="calibration-editor" hidden>
 <div class="mode-picker"><button id="vision-mode-auto" aria-pressed="true">自动标定</button><button id="vision-mode-manual" aria-pressed="false">手动选点</button></div>
 <div id="vision-manual-panel" hidden>
-<p class="hint">拍摄编码图，按照片上的编号选择编码，再点击它的中心。先选至少 4 个外围拟合点，再选至少 4 个内部验证点。</p>
-<button id="vision-manual-frame">投影并拍摄编码图</button>
+<p class="hint">拍摄 ChArUco 棋盘后自动去畸变。按校正照片上的编号选择编码，点击编号上方的编码中心。先选至少 4 个外围拟合点，再选至少 4 个内部验证点。</p>
+<button id="vision-manual-frame">投影并拍摄 ChArUco 棋盘</button>
 <div class="row"><label>编码中心<select id="vision-manual-target"></select></label><label>点的用途<select id="vision-manual-kind"><option value="fit">拟合点</option><option value="check">验证点</option></select></label></div>
 <div class="manual-photo" id="vision-manual-photo" hidden><img id="vision-manual-image" alt="手动选点照片"><svg id="vision-manual-overlay" viewBox="0 0 1280 1024" aria-label="在编码中心选点" role="img"></svg></div>
-<details><summary>编辑坐标</summary><p class="hint">每行 DLP X、DLP Y、相机 X、相机 Y，单位 px</p><label for="vision-manual-fit">拟合点</label><textarea id="vision-manual-fit" rows="4"></textarea><label for="vision-manual-check">验证点</label><textarea id="vision-manual-check" rows="4"></textarea></details>
+<details><summary>编辑坐标</summary><p class="hint">每行 DLP X、DLP Y、去畸变后相机 X、Y，单位 px</p><label for="vision-manual-fit">拟合点</label><textarea id="vision-manual-fit" rows="4"></textarea><label for="vision-manual-check">验证点</label><textarea id="vision-manual-check" rows="4"></textarea></details>
 <p id="vision-manual-count" class="hint">拟合点 0 · 验证点 0</p><div class="small-actions"><button id="vision-manual-undo">撤销选点</button><button id="vision-manual-calculate">计算并验证</button><button id="vision-manual-save" hidden>保存视觉标定</button><button id="vision-manual-cancel">结束选点</button></div>
 </div>
 <div id="vision-auto-panel">
@@ -325,7 +325,7 @@ textarea{width:100%;min-height:100px;resize:vertical;font:12px/1.6 ui-monospace,
 <ol id="vision-steps" aria-label="视觉标定步骤"><li id="vision-step-1" aria-current="step">1 放置白纸</li><li id="vision-step-2">2 自动标定</li><li id="vision-step-3">3 查看结果</li></ol>
 <div id="vision-prepare">
 <p id="vision-paper">请在工件曝光面相同的高度铺平一张白纸。</p>
-<p class="hint">白纸覆盖投影区域，固定相机和焦距。标定期间不要移动白纸。</p>
+<p class="hint">白纸覆盖投影区域，固定相机和焦距。首轮投影 ChArUco 棋盘，先估算工作面径向畸变，再拟合透视。请让棋盘交点覆盖视野中心和边缘。</p>
 <details><summary>标定参数</summary>
 <div class="row"><label>工作面<input id="vision-plane" value="曝光平面" maxlength="48"></label><label>最大误差（px）<input id="vision-limit" type="number" min="0.01" max="10" step="0.01" value="1"></label></div>
 <label class="check"><input id="vision-refine" type="checkbox" checked>自适应缩小与精修</label>
@@ -346,6 +346,7 @@ textarea{width:100%;min-height:100px;resize:vertical;font:12px/1.6 ui-monospace,
 </div>
 </div>
 </div>
+<p class="hint" id="vision-radial" hidden></p>
 <div id="vision-quality" hidden><dl class="calibration-results"><div><dt>最终验证 RMS</dt><dd id="vision-rms"></dd></div><div><dt>理论定位 RMS（模型）</dt><dd id="vision-theory"></dd></div></dl><p id="vision-convergence" class="hint"></p><details><summary>精度估算与迭代记录</summary><p id="vision-assumptions" class="hint"></p><pre id="vision-trace" style="font-size:12px;white-space:pre-wrap"></pre></details></div>
 <details id="vision-data" class="calibration-parameters" hidden><summary>查看参数与有效区域</summary><div class="calibration-data"><svg id="vision-map" viewBox="0 0 2560 1440" role="img" aria-label="DLP 全幅与对位有效区域"><rect width="2560" height="1440" fill="#111"/><polygon id="vision-map-region" fill="#6ed6bd30" stroke="#6ed6bd" stroke-width="8"/><path d="M70 220V70H260" fill="none" stroke="#ddd" stroke-width="6"/><text x="280" y="90" fill="#ddd" font-size="50">X</text><text x="50" y="290" fill="#ddd" font-size="50">Y</text></svg><pre id="vision-matrix"></pre><p class="hint" id="vision-data-label"></p></div><button id="vision-reset">清除标定</button></details>
 </div><p class="error" id="vision-error" role="alert"></p>
@@ -1359,24 +1360,30 @@ async function initVision(){
     let manualReady=false,manualFrame=false,manualMode=false,scaleResult=null;
     let rechecking=false;
     const undo=[];
+    function showRadial(radial){
+        v('radial').hidden=!radial;
+        v('radial').textContent=radial?
+            `ChArUco · ${radial.corners} 个交点 · ${radial.k1===0?'改善不显著，保留原几何':'已去畸变'} · k₁ = ${radial.k1.toFixed(5)}\n棋盘拟合 RMS ${radial.before_px.toFixed(3)} → ${radial.after_px.toFixed(3)} 相机 px`:'';
+    }
     function showTransform(record,draft=false){
+        showRadial(step===1||step===2?null:record?.radial);
         const quality=record?.precision,refinement=record?.refinement;
         v('quality').hidden=!quality||step===1||step===2;
         if(quality&&refinement){
             v('rms').textContent=`${record.rms_px.toFixed(3)} px`;
             v('theory').textContent=`${quality.rms_min_px.toFixed(3)}–${quality.rms_max_px.toFixed(3)} px`;
             v('convergence').textContent=`${refinement.stop_reason} · 保留${refinement.best_iteration?'第 '+refinement.best_iteration+' 轮精修':'初步标定'}${refinement.adaptive?' · 最近采用 '+refinement.best_square_px+' px 采样':''} · ${refinement.projections} 次投影`;
-            v('assumptions').textContent=`假设相机点定位每轴 σ = ${quality.sigma_camera_px} 相机 px，经透视映射换算为 DLP 平面二维 RMS；不含标定参数不确定度、镜头畸变、失焦或机械漂移，不是精度保证。DLP 整数像素定位步长 ${quality.raster_step_px} px；均匀舍入模型二维 RMS ${quality.raster_rms_px.toFixed(3)} px，与亚像素拟合精度分开。`;
+            v('assumptions').textContent=`假设相机点定位每轴 σ = ${quality.sigma_camera_px} 相机 px，经径向校正与透视映射换算为 DLP 平面二维 RMS；不含标定参数不确定度、残余畸变、失焦或机械漂移，不是精度保证。DLP 整数像素定位步长 ${quality.raster_step_px} px；均匀舍入模型二维 RMS ${quality.raster_rms_px.toFixed(3)} px，与亚像素拟合精度分开。`;
             v('trace').textContent=refinement.trace.map(t=>`${t.iteration?'精修 '+t.iteration:'初步标定'}${t.square_px?' · '+t.square_px+' × '+t.square_px+' px':''}${Number.isFinite(t.camera_min_px)?' · 最短成像 '+t.camera_min_px.toFixed(1)+' 相机 px':''} · ${Number.isFinite(t.rms_px)?'RMS '+t.rms_px.toFixed(3)+' px · 最大 '+t.max_px.toFixed(3)+' px':'识别未通过'} · ${t.fit_count} 点 · ${t.accepted?'采用':'保留前值'}`).join('\n')+`\n最终独立采集 · RMS ${record.rms_px.toFixed(3)} px · 最大 ${record.max_px.toFixed(3)} px`+(refinement.limit_detail?'\n停止原因：'+refinement.limit_detail:'');
         }
         v('data').hidden=!record?.matrix||step===1||step===2;
         v('reset').hidden=draft||!saved||step!==0;
         if(!record?.matrix)return;
-        v('matrix').textContent='DLP px → 相机 px\n'+record.matrix.map(row=>'[ '+row.map(n=>Number(n).toPrecision(6)).join('  ')+' ]').join('\n')+`\n\nu = (h11·x + h12·y + h13) / w\nv = (h21·x + h22·y + h23) / w\nw = h31·x + h32·y + h33`;
+        v('matrix').textContent='DLP px → 去畸变后相机 px\n'+record.matrix.map(row=>'[ '+row.map(n=>Number(n).toPrecision(6)).join('  ')+' ]').join('\n')+`\n\nu = (h11·x + h12·y + h13) / w\nv = (h21·x + h22·y + h23) / w\nw = h31·x + h32·y + h33`;
         v('map-region').setAttribute('points',record.region.map(p=>p.join(',')).join(' '));
         v('data-label').textContent=`${draft?'待保存':'已保存'} · ${record.method==='manual'?'手动选点':'自动标定'} · 有效区 ${record.coverage}% · 验证误差 ${record.max_px.toFixed(3)} px`;
     }
-    const stages=['codes','squares','crosses'],names=['编码定位','100 × 100 px 方块','十字验证'];
+    const stages=['codes','squares','crosses'],names=['ChArUco 棋盘定位与去畸变','100 × 100 px 方块','十字验证'];
     let cancelHold;
     function holdSimulatedFrame(index,total=stages.length){
         const duration=5000,start=performance.now();
@@ -1421,7 +1428,7 @@ async function initVision(){
     }
     function setStep(next){
         step=next;
-        if(step===1||step===2)v('quality').hidden=true;
+        if(step===1||step===2){v('quality').hidden=true;showRadial(null);}
         v('wizard').hidden=!step;v('saved').hidden=!!step;v('editor').hidden=!step;
         v('summary').hidden=!!step;
         if(step<3){v('data').hidden=!!step||!saved?.matrix;v('data').open=false;}
@@ -1591,12 +1598,12 @@ async function initVision(){
                 v('manual-fit').value=v('manual-check').value='';undo.length=0;
                 v('manual-target').replaceChildren();
                 r.targets.forEach((p,i)=>{const option=document.createElement('option');option.value=p.join(',');option.textContent=`#${i} · (${p.join(', ')}) px`;v('manual-target').append(option);});
-                manualFrame=true;redrawPoints();setStep(3);v('state').textContent='选点中';
+                manualFrame=true;redrawPoints();setStep(3);showRadial(r.radial);v('state').textContent='选点中';
             });
         }catch(e){v('error').textContent=e.message;}
     };
     v('manual-calculate').onclick=()=>task(async check=>{
-        if(!manualFrame)throw Error('先拍摄编码图');
+        if(!manualFrame)throw Error('先拍摄 ChArUco 棋盘');
         const r=await call('manual-fit',{fit_points:pairs('fit'),check_points:pairs('check')});check();
         manualReady=true;showTransform(r.record,true);v('manual-save').hidden=false;v('state').textContent='待保存';
     });
@@ -1650,6 +1657,7 @@ async function initVision(){
                 check();v('round').textContent=`第 ${i+1}/${limit} ${params.refine?'次投影':'轮'} · ${labels[stage]}…`;
                 v('time').textContent='';
                 const r=await call(stage,params);check();
+                if(stage==='codes')showRadial(r.radial);
                 if(r.progress){const p=r.progress,last=p.trace.at(-1);v('iteration-status').textContent=`精修 ${p.iteration}/${p.max_iterations}${p.adaptive?' · '+(r.next==='refine-fit'?'下轮方块 ':'本轮方块 ')+p.square_px+' px':''}${Number.isFinite(last?.rms_px)?' · 候选 RMS '+last.rms_px.toFixed(3)+' px':''}${p.stop_reason?' · '+p.stop_reason:''}`;}
                 v('sample').src='data:image/jpeg;base64,'+r.jpeg;v('sample').hidden=false;
                 if(simulation){
@@ -1692,7 +1700,7 @@ async function initVision(){
             v('border').setAttribute('d',border);v('shade').setAttribute('d','M0 0H2560V1440H0Z '+border);
             visionPhoto=r.photo;visionBlocked='正在更新预览';v('bar').hidden=false;v('lock').checked=false;
             v('toggle').setAttribute('aria-pressed','true');layers(true);
-            v('info').textContent=`${saved.plane} · 方向键移动 1 px · Shift 10 px · 青框为已验证区域`;
+            v('info').textContent=`${saved.plane}${saved.radial?.k1?' · 已去畸变':''} · 方向键移动 1 px · Shift 10 px · 青框为已验证区域`;
             clearTimeout(expiry);expiry=setTimeout(()=>{
                 visionBlocked=v('message').textContent='照片已过期，请重拍';el('covered').checked=false;buttons();
             },600000);

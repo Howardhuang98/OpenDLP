@@ -14,7 +14,7 @@
 | `exposure_worker.py` | `control_data/job.json` | 初始化、传图、有限帧曝光和资源清理 |
 | `exposure_recording.py` | 录像选项、相机帧、曝光进程 | 前后录像、实际曝光时序、取消、FFmpeg 编码及入库 |
 | `exposure_history.py` | 最终图案、配置、状态、可选 MP4 | SQLite 历史，读取／下载／删除 |
-| `vision_alignment.py`、`vision_geometry.py` | 相机照片、编码／方块／十字、手动选点 | 平面映射、独立验证、照片校正、圆点板尺寸测量 |
+| `vision_alignment.py`、`vision_geometry.py` | 相机照片、ChArUco 棋盘／方块／十字、手动选点 | 平面映射、独立验证、照片校正、圆点板尺寸测量 |
 | `camera_process.py`、`camera_worker.py` | 相机采集请求 | 隔离 Aravis 子进程，采集原始帧或返回灰度小图 |
 | `check_startup.py` | 可选 `--result` 输出路径 | 启动、复用、待机检查；写入结构化结果 |
 | `UV_projector/controller.py` | I²C／SPI 对象与图像数组 | DLPC1438 模式、LED 参数、FPGA 缓冲和状态信号 |
@@ -25,7 +25,7 @@
 
 手动标定由网页四步向导组织，独立预览 `source=calibration`，不改变图案编辑器状态。`image_preview.py` 生成两组固定十字中心距图案，预览与曝光沿用同一渲染及哈希校验；用户明确确认后才通过原任务接口投影。`app_settings.py` 保存原始观测和可选 `workflow` 记录，通过 `calibration_workflow.py` 重新验证，响应附带派生误差报告。旧标定无流程记录仍可读取，标记为未经向导复核。
 
-v0.4 视觉标定支持编码识别视野、方块拟合、独立十字验证的三轮流程，以及手动对应点输入；保存映射和有效区到 `vision.json`。工件单拍后校正为 DLP 平面底图，用户手动定位图案。尺寸自动测量另外使用已知间距圆点板，不把透视映射当作毫米标定。详见[相机文档](camera.md)。
+视觉标定支持 ChArUco 棋盘估计工作面径向畸变、去畸变后方块拟合、独立十字验证的三轮流程，以及手动对应点输入；保存径向系数、透视映射和有效区到 `vision.json`。工件单拍后校正为 DLP 平面底图，用户手动定位图案。尺寸自动测量另外使用已知间距圆点板，不把透视映射当作毫米标定。详见[相机文档](camera.md)。
 
 录像任务预留相同任务槽：相机首帧 → 前置录像 → 曝光子进程 → 实际曝光结束后计时 → 后置录像 → FFmpeg 编码 → 历史入库。期间不允许其他硬件任务、设置变更或删除当前记录。取消会终止曝光并保存已有片段，采集失败会中止曝光。模拟路径使用合成相机帧与模拟曝光，仍会调用本机 FFmpeg 编码。
 

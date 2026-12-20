@@ -297,7 +297,7 @@ hostname -I
 | 想使用的功能 | 还需要什么 |
 | --- | --- |
 | 工业相机预览、单拍 | Aravis 0.8、GI、NumPy、Pillow，以及服务用户的 USB 访问权限 |
-| 三轮视觉标定、自动尺寸测量 | 带 `cv2.aruco` 的 OpenCV；实机视觉试验还需管理员显式开启 `DLP_ALLOW_VISION=1` |
+| 三轮视觉标定、自动尺寸测量 | 支持 ChArUco 棋盘生成和检测的 OpenCV（`cv2.aruco`）；实机视觉试验还需管理员显式开启 `DLP_ALLOW_VISION=1` |
 | 保存曝光视频 | FFmpeg 与 libx264 编码器；默认录制曝光前后各 5 秒 |
 
 **在树莓派 SSH 中**检查录像工具，不会启动相机或光源：

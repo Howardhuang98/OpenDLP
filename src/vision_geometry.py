@@ -8,12 +8,100 @@ try:
     import cv2 as cv
     cv.setNumThreads(1)
     ar = cv.aruco
-    DICT = ar.getPredefinedDictionary(ar.DICT_4X4_50)
+    DICT = ar.getPredefinedDictionary(ar.DICT_5X5_100)
 except (ImportError, AttributeError) as exc:
     raise ImportError('视觉对位需要带 ArUco 的 OpenCV 与 NumPy') from exc
 
 SENSOR = (1280, 1024)
-TAGS = [(x, y) for y in range(144, 1440, 288) for x in range(160, 2560, 320)]
+# Odd row count keeps the pattern identical across the OpenCV 4.6 convention change.
+GRID = (17, 9)
+CELL = 144
+BOARD_SIZE = tuple(n*CELL for n in GRID)
+ORIGIN = tuple((dim-n)//2 for dim, n in zip(CANVAS, BOARD_SIZE))
+CENTER = (np.array(SENSOR)-1)/2
+RADIUS = float(np.linalg.norm(CENTER))
+K = np.array([[RADIUS, 0, CENTER[0]], [0, RADIUS, CENTER[1]], [0, 0, 1.]])
+MODEL = 'charuco-plane-radial-v1'
+BOUNDS = (-.12, .2)
+
+
+def charuco():
+    if hasattr(ar, 'CharucoDetector'):
+        return ar.CharucoBoard(GRID, CELL, 98, DICT)
+    if hasattr(ar, 'CharucoBoard_create') and hasattr(ar, 'interpolateCornersCharuco'):
+        return ar.CharucoBoard_create(*GRID, CELL, 98, DICT)
+    raise ValueError('需要支持 ChArUco 的 OpenCV，请检查相机依赖')
+
+
+def marker_centres(board):
+    quads = board.getObjPoints() if hasattr(board, 'getObjPoints') else board.objPoints
+    return (np.asarray(quads).mean(axis=1)[:, :2] + ORIGIN - .5).tolist()
+
+
+def raw_points(points, k):
+    delta = np.asarray(points)-CENTER
+    return CENTER + delta*(1+k*np.sum(delta**2, axis=1, keepdims=True)/RADIUS**2)
+
+
+def undistort(image, k):
+    # OpenCV remaps in strips, avoiding resident full-frame float maps on the Pi.
+    if not k:
+        return image
+    corrected = cv.undistort(np.asarray(image), K, np.array([k, 0., 0., 0.]), None, K)
+    return Image.fromarray(corrected) if isinstance(image, Image.Image) else corrected
+
+
+def radial_fit(design, observed):
+    # One fixed plane cannot separate projector distortion and camera intrinsics.
+    # Fit one effective coefficient about the sensor centre. Score in RAW pixels,
+    # so a model cannot improve its residual simply by shrinking the image.
+    delta = observed-CENTER
+    r2 = np.sum(delta**2, axis=1, keepdims=True)/RADIUS**2
+    if (len(design) < 12 or not np.isfinite(observed).all() or area(design) < 100000 or area(observed) < 80000
+            or np.ptp(r2) < .18):
+        raise ValueError('棋盘交点分布不足，请覆盖中心和边缘并保持清晰')
+    def solve(k):
+        # Invert the monotone radial polynomial at the sparse observations.
+        scale = np.ones_like(r2)
+        for _ in range(6):
+            term = k*r2*scale**2
+            scale -= (scale*(1+term)-1)/(1+3*term)
+        h = fit(design, CENTER + delta*scale)
+        errors = np.linalg.norm(raw_points(project(h, design), k)-observed, axis=1)
+        return float(np.sqrt(np.mean(errors**2))), float(errors.max()), h
+
+    before, _, _ = solve(0.)
+    lo, hi = BOUNDS
+    for _ in range(26):
+        a, b = (2*lo+hi)/3, (lo+2*hi)/3
+        if solve(a)[0] < solve(b)[0]:
+            hi = b
+        else:
+            lo = a
+    k = (lo+hi)/2
+    rms, maximum, h = solve(k)
+    if min(k-BOUNDS[0], BOUNDS[1]-k) < .0001:
+        raise ValueError('径向畸变超出模型范围，请检查光路和工作面')
+    if before-rms < max(.01, .03*before):
+        k = 0.
+        rms, maximum, h = solve(k)
+    if not np.isfinite(rms) or rms > 1.5 or maximum > 4:
+        raise ValueError('棋盘去畸变后残差过大，请检查白纸平整度、反光和焦距')
+    return h, dict(model=MODEL, k1=k, corners=len(design), before_px=before, after_px=rms)
+
+
+def coefficient(record):
+    if record['schema'] == 1:
+        raise ValueError('旧标定缺少去畸变参数，请用白纸重新标定')
+    r = record.get('radial')
+    if (type(record['schema']) is not int or record['schema'] != 2 or not isinstance(r, dict) or r.get('model') != MODEL
+            or type(r.get('k1')) not in (float, int) or not BOUNDS[0] < r['k1'] < BOUNDS[1]
+            or type(r.get('corners')) is not int or not 12 <= r['corners'] <= 128
+            or any(type(r.get(key)) not in (float, int) for key in ('before_px', 'after_px'))
+            or not 0 <= r['after_px'] <= min(1.5, r['before_px'])
+            or not 0 <= r['before_px'] < 2000):
+        raise ValueError('径向去畸变参数无效，请重新标定')
+    return r['k1']
 
 
 def hull(points):
@@ -24,9 +112,11 @@ def area(points):
     return cv.contourArea(hull(points))
 
 
-def overlap(h):
+def overlap(h, k=0.):
     inv = np.linalg.inv(h)
-    footprint = project(inv, [(0, 0), (1279, 0), (1279, 1023), (0, 1023)])
+    # Conservative rectangle inside the corrected frame (exclude black borders).
+    corners = np.array([(0, 0), (1279, 0), (1279, 1023), (0, 1023)])
+    footprint = project(inv, CENTER+(corners-CENTER)/(1+max(k, 0)))
     size, vertices = cv.intersectConvexConvex(hull(footprint), hull([(0, 0), (2559, 0), (2559, 1439), (0, 1439)]))
     if size < 200000:
         raise ValueError('相机与投影重叠不足，请扩大视野')
@@ -39,17 +129,16 @@ def rectify(frame, h):
                                               flags=cv.INTER_LINEAR | cv.WARP_INVERSE_MAP))
 
 
-def targets(stage, h=None, region=None):
+def targets(stage, h=None, region=None, k=0.):
     image = Image.new('L', CANVAS)
     draw = ImageDraw.Draw(image)
     if stage == 'codes':
-        for i, (x, y) in enumerate(TAGS):
-            marker = (ar.generateImageMarker if hasattr(ar, 'generateImageMarker') else ar.drawMarker)(DICT, i, 144)
-            draw.rectangle((x-96, y-96, x+95, y+95), fill=255)
-            image.paste(Image.fromarray(marker), (x-72, y-72))
-        return image, TAGS
+        board = charuco()
+        pattern = (board.generateImage if hasattr(board, 'generateImage') else board.draw)(BOARD_SIZE)
+        image.paste(Image.fromarray(pattern), ORIGIN)
+        return image, marker_centres(board)
     if stage == 'squares':
-        poly = overlap(h)
+        poly = overlap(h, k)
         points = [(x-.5, y-.5) for y in range(90, 1440, 180) for x in range(100, 2560, 200)
                   if cv.pointPolygonTest(poly, (x, y), True) >= 82]
         if len(points) < 9 or area(points) < 130000:
@@ -93,24 +182,23 @@ def difference(frame, dark):
 
 
 def coarse(diff):
-    if hasattr(ar, 'ArucoDetector'):
-        corners, ids, _ = ar.ArucoDetector(DICT).detectMarkers(diff)
+    board = charuco()
+    if hasattr(ar, 'CharucoDetector'):
+        corners, ids, _, markers = ar.CharucoDetector(board).detectBoard(diff)
     else:
-        corners, ids, _ = ar.detectMarkers(diff, DICT)
-    keys = [] if ids is None else ids.ravel().tolist()
-    if len(keys) < 4 or len(set(keys)) != len(keys) or not set(keys) <= set(range(len(TAGS))):
-        raise ValueError(f'识别到 {len(keys)} 个编码，请确保至少 4 个不同标记完整清晰')
-    src = [TAGS[i] for i in keys]
-    if area(src) < 100000:
-        raise ValueError('编码集中在同一行或局部，请调整相机角度')
-    quad = np.array([[-72, -72], [71, -72], [71, 71], [-72, 71]])
-    design = (np.array(src)[:, None, :] + quad).reshape(-1, 2)
-    observed = np.array(corners).reshape(-1, 2)
-    h = fit(design, observed)
-    if np.linalg.norm(project(h, design)-observed, axis=1).max() > 6:
-        raise ValueError('编码角点不一致，请检查反光、焦距和镜头畸变')
-    overlap(h)
-    return h, len(keys)
+        quads, markers, _ = ar.detectMarkers(diff, DICT)
+        corners = ids = None
+        if markers is not None:
+            _, corners, ids = ar.interpolateCornersCharuco(quads, markers, diff, board)
+    if (markers is None or len(markers) < 4 or len(np.unique(markers)) != len(markers)
+            or ids is None or len(ids) < 12 or len(np.unique(ids)) != len(ids)):
+        raise ValueError('至少需要 4 个不同编码和 12 个棋盘交点，请检查视野和清晰度')
+    grid = board.getChessboardCorners() if hasattr(board, 'getChessboardCorners') else board.chessboardCorners
+    design = np.asarray(grid)[ids.ravel(), :2] + ORIGIN - .5
+    observed = corners.reshape(-1, 2).astype(float)
+    h, radial = radial_fit(design, observed)
+    overlap(h, radial['k1'])
+    return h, len(markers), radial
 
 
 class TargetQualityError(ValueError):
@@ -144,18 +232,22 @@ def measure(diff, h, points, crosses=False, observations=False, square_size=100,
         if not valid or min(a, b, 141-a-w, 141-b-ht) < 2:
             raise TargetQualityError(f'标记 ({x}, {y}) 形状异常，请检查清晰度和亮度')
         if quality is not None and not crosses:
+            # A 24 px edge can jump a whole pixel between thresholds. Sample
+            # the interpolated edge at quarter-pixel spacing before comparing.
+            zoom = 4 if square_size <= 40 else 1
+            roi = cv.resize(patch, None, fx=zoom, fy=zoom) if zoom > 1 else patch
             centres, extents = [], []
             for level in (.35, .65):
-                cut = cv.threshold(patch, float(patch.max())*level, 255, cv.THRESH_BINARY)[1]
+                cut = cv.threshold(roi, float(patch.max())*level, 255, cv.THRESH_BINARY)[1]
                 cs = [c for c in cv.findContours(cut, cv.RETR_EXTERNAL, cv.CHAIN_APPROX_SIMPLE)[0]
-                      if cv.contourArea(c) > 80]
+                      if cv.contourArea(c) > 80*zoom**2]
                 if len(cs) != 1:
                     raise TargetQualityError('小方块阈值识别不稳定')
                 moments = cv.moments(cut, binaryImage=True)
                 centres.append([moments['m10']/moments['m00'], moments['m01']/moments['m00']])
                 extents.append(cv.boundingRect(cs[0])[2:])
-            shift = float(np.linalg.norm(np.asarray(centres[0])-centres[1]))
-            edge = max(abs(a-b) for a, b in zip(*extents))/square_size
+            shift = float(np.linalg.norm(np.asarray(centres[0])-centres[1]))/zoom
+            edge = max(abs(a-b) for a, b in zip(*extents))/(square_size*zoom)
             quality['centroid_shift_px'] = max(quality.get('centroid_shift_px', 0), shift)
             quality['edge_fraction'] = max(quality.get('edge_fraction', 0), edge)
             if shift > .5 or edge > .25:
@@ -186,12 +278,15 @@ def refinement_targets(region, check_points, iteration, square_size=100):
     return image, points
 
 
-def camera_target_span(h, points, square_size):
+def camera_target_span(h, points, square_size, k=0.):
     """Minimum projected altitude, including shear/foreshortening, over all targets."""
     smallest = float('inf')
     half = square_size/2
     for x, y in points:
         corners = project(h, [(x-half,y-half),(x+half,y-half),(x+half,y+half),(x-half,y+half)])
+        if (corners < 2).any() or (corners > np.asarray(SENSOR)-3).any():
+            return 0.0
+        corners = raw_points(corners, k)
         if (corners < 2).any() or (corners > np.asarray(SENSOR)-3).any():
             return 0.0
         for i in range(4):
@@ -223,7 +318,7 @@ def validation_stats(h, points, observed):
                 rms_px=float(np.sqrt(np.mean(error**2))))
 
 
-def precision_estimate(h, region, sigma_camera_px):
+def precision_estimate(h, region, sigma_camera_px, k=0.):
     """First-order propagation of assumed isotropic camera-centroid noise.
 
     Not a fitted-parameter confidence bound or a measured optical resolution.
@@ -242,6 +337,9 @@ def precision_estimate(h, region, sigma_camera_px):
         w = inverse[2] @ [u, v, 1]
         x, y = project(inverse, [(u, v)])[0]
         jacobian = (inverse[:2, :2] - np.outer([x, y], inverse[2, :2])) / w
+        if k:
+            d = (np.array([u, v])-CENTER)/RADIUS
+            jacobian = jacobian @ np.linalg.inv((1+k*(d@d))*np.eye(2) + 2*k*np.outer(d, d))
         rms.append(float(sigma_camera_px*np.linalg.norm(jacobian)))
     if not np.isfinite(rms).all():
         raise ValueError('无法估算当前映射的精度')

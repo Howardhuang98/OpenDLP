@@ -66,6 +66,18 @@ async function setup({agree=true,fail='',during=null,simulation=false,saved=null
     return {v,el,context,listeners,calls,prompts,actions:()=>calls.map(c=>c.action||c.url),advance,hasTimer:()=>!!timer};
 }
 
+test('calibration reports radial fit separately from DLP validation and clears it on restart',async()=>{
+    const radial={corners:52,k1:-.06,before_px:2.47,after_px:.07};
+    const {v,actions}=await setup({saved:{...savedRecord,radial}});
+    assert.equal(v('radial').hidden,false);
+    assert.match(v('radial').textContent,/52 个交点.*已去畸变.*-0.06000/);
+    assert.match(v('radial').textContent,/2.470 → 0.070 相机 px/);
+    assert.match(v('matrix').textContent,/去畸变后相机/);
+    v('again').onclick();
+    assert.equal(v('radial').hidden,true);
+    assert.deepEqual(actions(),['status']);
+});
+
 test('simulation shows each decoded frame for five seconds with continuous total progress',async()=>{
     const {v,actions,advance,prompts}=await setup({simulation:true});
     v('again').onclick();
