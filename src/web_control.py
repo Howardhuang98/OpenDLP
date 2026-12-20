@@ -28,6 +28,7 @@ from camera_session import CameraSession, local_access, observation_options
 from camera_process import CameraProcess
 from vision_alignment import VisionAlignment
 from exposure_recording import RecordedJob, recording_options
+from exposure_matrix import MatrixJob, preview_plan, confirmed_plan
 
 ROOT = Path(__file__).resolve().parent
 DATA = ROOT / 'control_data'
@@ -198,6 +199,24 @@ def vision_acquire(target, manual, options, owned):
 vision = VisionAlignment(DATA/'vision.json', acquire=vision_acquire if os.environ.get('DLP_ALLOW_VISION') == '1' else None)
 
 
+def launch_matrix(specification):
+    global process, logfile, task_kind, diagnostic, started, stopped, duration
+    if logfile:
+        logfile.close()
+    logfile = (DATA/'exposure.log').open('w')
+    output = logfile
+    def spawn(image, job):
+        image.save(DATA/'pattern.png')
+        (DATA/'job.json').write_text(json.dumps(dict(job, image=str(DATA/'pattern.png'))))
+        return subprocess.Popen([sys.executable, '-u', str(ROOT/'exposure_worker.py'), str(DATA/'job.json')],
+                                stdout=output, stderr=subprocess.STDOUT, cwd=ROOT)
+    process = MatrixJob(specification, spawn, get_history(), settings.public()['calibration'])
+    task_kind, diagnostic, started, stopped = 'matrix', None, time.monotonic(), False
+    duration = specification['total_seconds']
+    process.start()
+    threading.Thread(target=watch_exposure, args=(process,), daemon=True).start()
+
+
 def status():
     global logfile, diagnostic
     code = process.poll() if process else None
@@ -211,7 +230,7 @@ def status():
         phase = '正在停止'
     if process and not active:
         phase = '已停止' if stopped else ('已完成' if code == 0 else '失败，请查看日志')
-    if isinstance(process, RecordedJob):
+    if isinstance(process, (RecordedJob, MatrixJob)):
         phase = process.phase
         if process.error:
             log += '\n'+process.error
@@ -233,7 +252,7 @@ def status():
     if history is not None and history.active_id and not active:
         try:
             history.finish('stopped' if stopped else 'completed' if code == 0 else 'failed',
-                           process.error if isinstance(process, RecordedJob) else
+                           process.error if isinstance(process, (RecordedJob, MatrixJob)) else
                            '' if stopped or code == 0 else f'曝光进程退出：{code}')
         except (OSError, StorageError) as exc:
             history_error = f'历史结果保存失败：{exc}'
@@ -242,7 +261,7 @@ def status():
                 seconds=duration, log=log, service_online=True, task_kind=task_kind,
                 hardware=diagnostic, network_preferences=network.preferences.public(),
                 version=installed_version(ROOT), maintenance=ota_state['busy'], ota=ota_state,
-                history_error=history_error)
+                history_error=history_error, matrix=process.progress() if isinstance(process, MatrixJob) else None)
 
 
 PRIVATE_LANS = tuple(ipaddress.IPv4Network(block) for block in
@@ -404,7 +423,7 @@ class Handler(BaseHTTPRequestHandler):
                                                         or camera.peer != self.client_address[0]):
                         raise PermissionError('标定会话已结束，未停止其他任务')
                     camera.revoke()
-                elif self.path in ('/api/start','/api/diagnose','/api/settings') or self.path.startswith(('/api/ota/','/api/network/')):
+                elif self.path in ('/api/start','/api/diagnose','/api/settings','/api/matrix/start') or self.path.startswith(('/api/ota/','/api/network/')):
                     if process and process.poll() is None:
                         raise RuntimeError('已有任务正在运行')
                     camera.before_task()
@@ -452,7 +471,10 @@ class Handler(BaseHTTPRequestHandler):
                     image.save(output,format='PNG')
                     self.send(200,output.getvalue(),'image/png', image_meta=meta)
                     return
-                if self.path not in ('/api/start', '/api/diagnose'):
+                if self.path == '/api/matrix/preview':
+                    self.send(200, preview_plan(payload))
+                    return
+                if self.path not in ('/api/start', '/api/diagnose', '/api/matrix/start'):
                     self.send(404,{'error':'Not found'})
                     return
                 if process and process.poll() is None:
@@ -463,6 +485,10 @@ class Handler(BaseHTTPRequestHandler):
                     raise RuntimeError(previous['history_error'])
                 if network.configuration_pending():
                     self.send(409, {'error': '网络开关设置尚未应用，请先在设置页确认网络状态'})
+                    return
+                if self.path == '/api/matrix/start':
+                    launch_matrix(confirmed_plan(payload))
+                    self.send(200, status())
                     return
                 if self.path == '/api/diagnose':
                     if logfile:

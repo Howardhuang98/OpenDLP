@@ -296,10 +296,11 @@ class SimulationTests(unittest.TestCase):
         model = SimulatedOTA(clock=lambda: now[0])
         with self.assertRaises(RuntimeError):
             model.install({'confirm': True, 'version': 'v0.4'})
-        self.assertTrue(model.check()['available'])
+        available = model.check()
+        self.assertTrue(available['available'])
         with self.assertRaises(ValueError):
             model.install({})
-        self.assertEqual(model.install({'confirm': True, 'version': 'v0.4'})['phase'], 'downloading')
+        self.assertEqual(model.install({'confirm': True, 'version': available['latest']})['phase'], 'downloading')
         with self.assertRaises(RuntimeError):
             model.check()
         now[0] = 3

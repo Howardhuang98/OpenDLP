@@ -8,6 +8,8 @@
 
 ## 从这里开始
 
+当前工作区新增（未发布）：[曝光测试矩阵](docs/web-control.md#曝光测试矩阵未发布)、[迭代视觉标定与精度估算](docs/calibration-settings.md#迭代视觉标定未发布)、[视觉标定快速复核](docs/calibration-settings.md#视觉标定快速复核未发布)。
+
 在线[中文 Wiki](https://github.com/Howardhuang98/OpenDLP/wiki)包含部署、图案编辑、标定、相机录像、网络和故障排查；源稿保存在 [wiki/](wiki/Home.md)，页面间链接由 GitHub Wiki 解析。发布与维护见 [Wiki 维护](wiki/Wiki-Maintenance.md)。
 
 | 你现在要做什么 | 入口 |

@@ -21,6 +21,48 @@ from exposure_recording import SimulatedProjection, FrameRecorder
 
 
 class DiagnosticTests(unittest.TestCase):
+    def test_matrix_hardware_endpoint_reserves_group_and_archives_each_cell(self):
+        from test_exposure_matrix import options
+        payload = options()
+        payload['matrix'].update(rows=1, columns=2, first=.1, step=.1)
+        preview = self.request('/api/matrix/preview', payload)
+        self.popen.assert_not_called()
+        payload.update(confirm=True, expected_plan_hash=preview['plan']['hash'])
+        self.popen.side_effect = lambda *a, **kw: SimulatedProjection(.1, prepare=.1, cleanup=0)
+        result = self.request('/api/matrix/start', payload)
+        self.assertTrue(result['active'])
+        for endpoint in ('/api/start', '/api/matrix/start', '/api/diagnose', '/api/network/scan', '/api/ota/check'):
+            with self.assertRaises(urllib.error.HTTPError) as error:
+                self.request(endpoint, {})
+            self.assertEqual(error.exception.code, 409)
+        self.web.process.wait(timeout=5)
+        state = self.request('/api/status')
+        self.assertFalse(state['active'])
+        self.assertEqual(state['matrix']['completed'], 2)
+        self.assertEqual(self.popen.call_count, 2)
+        records = self.web.history.list()['records']
+        self.assertEqual(len(records), 2)
+        for r in records:
+            self.assertEqual(self.web.history.get(r['id'])['state'], 'completed')
+
+    def test_matrix_rejects_changed_preview_ota_and_missing_token(self):
+        from test_exposure_matrix import options
+        payload = options()
+        shown = self.request('/api/matrix/preview', payload)
+        payload.update(confirm=True, expected_plan_hash=shown['plan']['hash'])
+        payload['matrix']['step'] = 1
+        with self.assertRaises(urllib.error.HTTPError) as error:
+            self.request('/api/matrix/start', payload)
+        self.assertEqual(error.exception.code, 400)
+        with self.assertRaises(urllib.error.HTTPError) as error:
+            self.request('/api/matrix/start', payload, token=False)
+        self.assertEqual(error.exception.code, 403)
+        with patch.object(self.web.ota, 'status', return_value={'busy':True}):
+            with self.assertRaises(urllib.error.HTTPError) as error:
+                self.request('/api/matrix/start', payload)
+            self.assertEqual(error.exception.code, 409)
+        self.popen.assert_not_called()
+
     def test_recording_reserves_task_through_save_and_video_requires_token(self):
         self.web.settings.data['defaults'].update(record_before=.2, record_after=.4)
         self.web.camera.worker.capture = Mock(return_value={'frame': Image.new('L', (1280, 1024), 80)})

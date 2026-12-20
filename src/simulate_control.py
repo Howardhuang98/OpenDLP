@@ -20,6 +20,7 @@ from camera_session import CameraSession, local_access, observation_options
 from simulated_camera import SimulatedCamera
 from vision_alignment import VisionAlignment
 from exposure_recording import RecordedJob, SimulatedProjection, recording_options
+from exposure_matrix import MatrixJob, preview_plan, confirmed_plan
 
 ROOT = Path(__file__).resolve().parent
 MAX_BODY = 12000000
@@ -65,7 +66,8 @@ class Simulation:
                         elapsed=round(self.clock()-self.started, 1) if self.active else 0,
                         seconds=self.duration, remaining=0, log=self.log+'\n'+job.error,
                         service_online=True, task_kind=self.kind, hardware=self.hardware,
-                        image_meta=self.image_meta, history_error=history_error)
+                        image_meta=self.image_meta, history_error=history_error,
+                        matrix=job.progress() if isinstance(job, MatrixJob) else None)
         elapsed = max(0, self.clock() - self.started) if self.started is not None else 0
         exposure_elapsed = max(0, elapsed - self.PREPARE - self.TRANSFER)
         remaining = 0
@@ -164,6 +166,19 @@ class Simulation:
                     if self.recording is recording:
                         self.status()
             threading.Thread(target=finish, daemon=True).start()
+        return self.status()
+
+    def start_matrix(self, payload):
+        if self.status()['active'] or self.history.active_id:
+            raise RuntimeError('请先等待当前任务和历史保存完成')
+        specification = confirmed_plan(payload)
+        self.recording = MatrixJob(specification,
+            lambda image, job: SimulatedProjection(job['seconds'], self.PREPARE+self.TRANSFER, self.CLEANUP),
+            self.history, self.calibration, simulation=True)
+        self.kind, self.duration, self.started = 'matrix', specification['total_seconds'], self.clock()
+        self.hardware, self.image_meta = None, None
+        self.log = '[模拟] 矩阵按行逐格执行，图案与配置逐格归档。'
+        self.recording.start()
         return self.status()
 
     def stop(self):
@@ -265,7 +280,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.headers.get('X-Control-Token') != sim.token:
             self.send(403, {'error': '请刷新页面后重试'})
             return
-        if self.path not in ('/api/camera/vision','/api/camera/observe','/api/camera/session','/api/camera/capture','/api/camera/demo','/api/preview', '/api/start', '/api/diagnose', '/api/stop', '/api/settings', '/api/network/connect', '/api/network/add', '/api/network/scan', '/api/network/configure', '/api/ota/check', '/api/ota/install', '/api/history/delete'):
+        if self.path not in ('/api/matrix/preview','/api/matrix/start','/api/camera/vision','/api/camera/observe','/api/camera/session','/api/camera/capture','/api/camera/demo','/api/preview', '/api/start', '/api/diagnose', '/api/stop', '/api/settings', '/api/network/connect', '/api/network/add', '/api/network/scan', '/api/network/configure', '/api/ota/check', '/api/ota/install', '/api/history/delete'):
             self.send(404, {'error': 'Not found'})
             return
         try:
@@ -287,7 +302,7 @@ class Handler(BaseHTTPRequestHandler):
             with sim.lock:
                 if self.path == '/api/stop':
                     self.server.camera.revoke()
-                elif self.path not in ('/api/preview','/api/history/delete'):
+                elif self.path not in ('/api/preview','/api/matrix/preview','/api/history/delete'):
                     if sim.status()['active']:
                         raise RuntimeError('已有模拟任务正在运行')
                     self.server.camera.before_task()
@@ -316,6 +331,11 @@ class Handler(BaseHTTPRequestHandler):
                     else:
                         result = self.server.network.connect(payload)
                     self.send(200, result)
+                elif self.path == '/api/matrix/preview':
+                    self.send(200, preview_plan(payload))
+                elif self.path == '/api/matrix/start':
+                    sim.calibration = self.server.settings.public()['calibration']
+                    self.send(200, sim.start_matrix(payload))
                 elif self.path == '/api/preview':
                     output = io.BytesIO()
                     image, meta = render_image(payload)

@@ -37,6 +37,272 @@ class VisionTests(unittest.TestCase):
             self.act(stage)
         return self.act('save')['saved']
 
+    def refine_to_final(self):
+        stage = 'codes'
+        actions = []
+        while stage != 'final-check':
+            actions.append(stage)
+            self.assertLessEqual(len(actions), 11)
+            result = self.act(stage, refine=True, sigma_camera_px=.1)
+            stage = result['next']
+        return actions
+
+    def test_iterative_calibration_bounded_preserves_region_saves_and_reloads(self):
+        self.refine_to_final()
+        draft = self.vision.draft
+        region = draft['optimization']['region']
+        with self.assertRaisesRegex(ValueError, '三轮验证'):
+            self.act('save')
+        # Final validation must not call the fitter.
+        with patch.object(g, 'fit', side_effect=AssertionError('final must not refit')):
+            final = self.act('final-check')
+        r = final['record']
+        self.assertEqual(r['region'], region)
+        self.assertIn(r['refinement']['stop_reason'], ('连续两轮改善不足', '缩小后验证变差'))
+        self.assertLessEqual(r['refinement']['projections'], 12)
+        self.assertEqual(len(r['refinement']['trace']), r['refinement']['iteration']+1)
+        self.assertGreater(r['precision']['rms_min_px'], 0)
+        self.assertIsNone(self.vision.saved)
+        saved = self.act('save')['saved']
+        self.assertEqual(saved, VisionAlignment(self.path, simulation=True).status()['saved'])
+        self.assertTrue(self.act('recheck')['passed'])
+
+    def test_refinement_rejects_worse_candidates_and_never_trains_on_checks(self):
+        for stage in STAGES:
+            self.act(stage, refine=True)
+        original = self.vision.draft['optimization']['best'].copy()
+        original_region = self.vision.draft['optimization']['region']
+        real_fit = g.fit
+        def bad_fit(*args):
+            h = real_fit(*args)
+            h[0, 2] += 8
+            return h
+        for iteration in (1,):
+            with patch.object(g, 'fit', side_effect=bad_fit):
+                self.act('refine-fit')
+            opt = self.vision.draft['optimization']
+            for p in opt['train']:
+                self.assertTrue(all(g.np.linalg.norm(g.np.asarray(p)-q) > 10 for q in opt['checks']))
+            self.act('refine-check')
+            self.assertFalse(self.vision.draft['optimization']['trace'][-1]['accepted'])
+        self.assertEqual(self.vision.draft['next'], 'final-check')
+        final = self.act('final-check')['record']
+        self.assertEqual(final['refinement']['best_iteration'], 0)
+        self.assertEqual(final['matrix'], original.tolist())
+        self.assertEqual(final['region'], original_region)
+
+    def test_final_capture_failure_preserves_old_calibration_and_consumes_stage(self):
+        self.calibrate()
+        original = self.path.read_bytes()
+        self.refine_to_final()
+        real = g.synthetic
+        def drift(target=None, **kwargs):
+            frame = real(target, **kwargs)
+            return frame.transform(frame.size, Image.Transform.AFFINE, (1,0,-4,0,1,0))
+        with patch.object(g, 'synthetic', side_effect=drift), self.assertRaisesRegex(ValueError, '最终验证'):
+            self.act('final-check')
+        with self.assertRaises(ValueError):
+            self.act('save')
+        with self.assertRaisesRegex(ValueError, '按顺序'):
+            self.act('final-check')
+        self.assertEqual(self.path.read_bytes(), original)
+
+    def test_refinement_limit_even_when_every_round_improves(self):
+        for stage in STAGES:
+            self.act(stage, refine=True)
+        sizes = []
+        for iteration in range(1, 5):
+            sizes.append(self.vision.draft['optimization']['square_px'])
+            self.act('refine-fit')
+            with patch.object(g, 'validation_stats', side_effect=[
+                    dict(max_px=.5,mean_px=.3,rms_px=.4), dict(max_px=.3,mean_px=.1,rms_px=.2)]):
+                result = self.act('refine-check')
+            self.assertEqual(result['next'], 'final-check' if iteration==4 else 'refine-fit')
+        self.assertEqual(result['progress']['stop_reason'], '达到精修轮数上限')
+        self.assertEqual(sizes, [64, 40, 24, 24])
+        with self.assertRaisesRegex(ValueError, '按顺序'):
+            self.act('refine-fit')
+        self.assertLessEqual(self.act('final-check')['progress']['projections'], 12)
+
+    def test_adaptive_camera_limit_skips_undersampled_projection(self):
+        self.act('codes', refine=True)
+        self.act('squares')
+        with patch.object(g, 'camera_target_span', return_value=8):
+            response = self.act('crosses')
+        self.assertEqual(response['next'], 'final-check')
+        self.assertEqual(response['progress']['iteration'], 0)
+        self.assertIn('64 px', response['progress']['limit_detail'])
+        with self.assertRaisesRegex(ValueError, '按顺序'):
+            self.act('refine-fit')
+        r = self.act('final-check')['record']
+        self.assertEqual(r['refinement']['projections'], 4)
+        self.assertEqual(r['refinement']['best_square_px'], 100)
+        saved = self.act('save')['saved']
+        self.assertEqual(saved, VisionAlignment(self.path, simulation=True).status()['saved'])
+
+    def test_adaptive_blur_rejects_training_and_keeps_incumbent_for_final_check(self):
+        for stage in STAGES:
+            self.act(stage, refine=True)
+        before = self.vision.draft['optimization']
+        matrix, count = before['best'].copy(), len(before['train'])
+        real = g.synthetic
+        def blurred(target=None, **kwargs):
+            image = real(target, **kwargs)
+            return Image.fromarray(g.cv.GaussianBlur(g.np.asarray(image), (51,51), 12))
+        with patch.object(g, 'synthetic', side_effect=blurred):
+            result = self.act('refine-fit')
+        self.assertEqual(result['next'], 'final-check')
+        opt = self.vision.draft['optimization']
+        self.assertEqual(len(opt['train']), count)
+        self.assertTrue(opt['quality_stop'])
+        self.assertIsNone(opt['trace'][-1]['rms_px'])
+        self.assertEqual(opt['trace'][-1]['square_px'], 64)
+        self.assertEqual(opt['stop_reason'], '小方块识别质量不足')
+        r = self.act('final-check')['record']
+        self.assertEqual(r['matrix'], matrix.tolist())
+        self.assertEqual(r['refinement']['projections'], 5)
+        saved = self.act('save')['saved']
+        self.assertEqual(saved, VisionAlignment(self.path, simulation=True).status()['saved'])
+
+    def test_adaptive_does_not_recover_camera_or_global_frame_failures(self):
+        for stage in STAGES:
+            self.act(stage, refine=True)
+        with patch.object(g, 'synthetic', side_effect=RuntimeError('camera disconnected')):
+            with self.assertRaisesRegex(RuntimeError, 'camera disconnected'):
+                self.act('refine-fit')
+        self.assertIsNone(self.vision.draft)
+        with self.assertRaises(ValueError):
+            self.act('final-check')
+        with self.assertRaises(ValueError):
+            self.act('save')
+
+    def test_adaptive_holds_size_without_significant_gain(self):
+        for stage in STAGES:
+            self.act(stage, refine=True)
+        for i in (1, 2):
+            self.assertEqual(self.vision.draft['optimization']['square_px'], 64)
+            self.act('refine-fit')
+            with patch.object(g, 'validation_stats', side_effect=[
+                    dict(max_px=.6,mean_px=.3,rms_px=.5), dict(max_px=.599,mean_px=.3,rms_px=.499)]):
+                result = self.act('refine-check')
+        self.assertEqual(result['next'], 'final-check')
+        self.assertEqual(result['progress']['stop_reason'], '连续两轮改善不足')
+
+    def test_adaptive_rendered_sizes_and_foreshortened_camera_span(self):
+        for stage in STAGES:
+            self.act(stage, refine=True)
+        opt = self.vision.draft['optimization']
+        for size in g.TARGET_SIZES:
+            image, points = g.refinement_targets(opt['fit_region'], opt['checks'], 1, size)
+            self.assertEqual(image.histogram()[255], len(points)*size*size)
+            for x, y in points:
+                roi = image.crop((int(x)-70,int(y)-70,int(x)+71,int(y)+71))
+                left, top, right, bottom = roi.getbbox()
+                self.assertEqual((right-left,bottom-top), (size,size))
+        point = [(80,50)]
+        self.assertAlmostEqual(g.camera_target_span(g.np.eye(3), point, 64),64)
+        shear = g.np.asarray([[1.,8.,0],[0,1.,0],[0,0,1.]])
+        self.assertAlmostEqual(g.camera_target_span(shear, point, 64),64/(65**.5))
+        self.assertLess(g.camera_target_span(shear, point, 64), g.MIN_TARGET_CAMERA_PX)
+
+    def test_precision_model_known_scale_and_assumption_not_measured_accuracy(self):
+        region = [[100,100],[300,100],[300,300],[100,300]]
+        h = g.np.diag([2.,4.,1.])
+        a = g.precision_estimate(h, region, .1)
+        expected = .1*((1/2)**2+(1/4)**2)**.5
+        self.assertAlmostEqual(a['rms_min_px'], expected)
+        self.assertAlmostEqual(a['rms_max_px'], expected)
+        b = g.precision_estimate(h, region, .2)
+        self.assertAlmostEqual(b['rms_max_px'], 2*a['rms_max_px'])
+        self.assertAlmostEqual(a['raster_rms_px'], (1/6)**.5)
+        for sigma in (0, 3, float('nan'), True):
+            with self.assertRaises(ValueError):
+                self.act('codes', refine=True, sigma_camera_px=sigma)
+
+    def test_cancel_during_refinement_cannot_save_or_continue(self):
+        self.refine_to_final()
+        self.camera.revoke()
+        with self.assertRaises(PermissionError):
+            self.act('final-check')
+        with self.assertRaises(PermissionError):
+            self.act('save')
+        self.assertFalse(self.path.exists())
+
+    def test_real_refinement_path_reuses_consent_parameters_and_checks_device(self):
+        capture = Mock(side_effect=lambda target, manual, opts, owned:
+                       (g.synthetic(target), 'fixed-camera', g.synthetic()))
+        self.vision = VisionAlignment(acquire=capture)
+        params = dict(refine=True, confirm_uv=True, seconds=1, pwm=42, sigma_camera_px=.2)
+        for stage in STAGES:
+            self.act(stage, **params)
+        with self.assertRaisesRegex(ValueError, '参数已改变'):
+            self.act('refine-fit', **dict(params, pwm=43))
+        self.assertEqual(capture.call_count, 3)
+        with self.assertRaisesRegex(ValueError, '按顺序'):
+            self.act('refine-fit', **params)
+        stage = 'codes'
+        while stage != 'save':
+            result = self.act(stage, **params)
+            stage = result['next']
+        for args in capture.call_args_list:
+            self.assertEqual(args.args[2][1:3], (1, 42))
+        self.assertEqual(result['record']['precision']['sigma_camera_px'], .2)
+        self.assertFalse(self.act('save')['saved']['simulation'])
+
+    def test_perspective_precision_jacobian_matches_finite_difference(self):
+        h = g.np.asarray([[.7,.04,30],[.02,.8,20],[.0001,.00008,1.]])
+        region = [[300,300],[1000,300],[1000,900],[300,900]]
+        sigma = .1
+        estimate = g.precision_estimate(h, region, sigma)
+        inverse = g.np.linalg.inv(h)
+        values = []
+        for point in region:
+            camera = g.project(h, [point])[0]
+            columns = []
+            for direction in ([.001,0],[0,.001]):
+                delta = g.np.asarray(direction)
+                columns.append((g.project(inverse,[camera+delta])[0]-g.project(inverse,[camera-delta])[0])/.002)
+            values.append(sigma*float(g.np.linalg.norm(columns)))
+        self.assertLessEqual(estimate['rms_min_px'], min(values)+1e-8)
+        self.assertGreaterEqual(estimate['rms_max_px'], max(values)-1e-8)
+
+    def test_quick_recheck_uses_saved_mapping_without_writing_or_fitting(self):
+        with self.assertRaisesRegex(ValueError, '保存视觉标定'):
+            self.act('recheck')
+        self.calibrate()
+        original = self.path.read_bytes()
+        self.act('photo')
+        with patch.object(g, 'fit', side_effect=AssertionError('must not refit')):
+            result = self.act('recheck')
+        self.assertTrue(result['passed'], result)
+        self.assertGreaterEqual(result['count'], 9)
+        self.assertEqual(self.path.read_bytes(), original)
+        self.assertIsNone(self.vision.shot)
+
+    def test_quick_recheck_reports_drift_not_a_new_calibration(self):
+        self.calibrate()
+        original = self.path.read_bytes()
+        real = g.synthetic
+        def drift(target=None, **kwargs):
+            frame = real(target, **kwargs)
+            return frame.transform(frame.size, Image.Transform.AFFINE, (1,0,-4,0,1,0))
+        with patch.object(g, 'synthetic', side_effect=drift):
+            result = self.act('recheck')
+        self.assertFalse(result['passed'])
+        self.assertGreater(result['max_px'], result['tolerance'])
+        self.assertEqual(self.path.read_bytes(), original)
+
+    def test_quick_recheck_hardware_requires_consent_and_same_device(self):
+        self.calibrate()
+        self.vision.simulation = False
+        self.vision.acquire = Mock()
+        with self.assertRaisesRegex(ValueError, '确认白纸'):
+            self.act('recheck')
+        self.vision.acquire.assert_not_called()
+        self.vision.acquire.return_value = (g.synthetic(), 'other-device', g.synthetic())
+        with self.assertRaisesRegex(ValueError, '相机与标定'):
+            self.act('recheck', confirm_uv=True, seconds=1, pwm=50)
+
     def test_manual_correspondences_save_reload_and_independent_validation(self):
         h, _ = g.coarse(g.difference(g.synthetic(g.targets('codes')[0]), g.synthetic()))
         def pairs(points):

@@ -7,7 +7,7 @@ const html=fs.readFileSync(path.join(__dirname,'control.html'),'utf8');
 const script=html.slice(html.indexOf('async function initVision()'),html.indexOf('// Camera controls.'));
 
 const savedRecord={id:'saved',plane:'白纸平面',max_px:.2,tolerance:1,coverage:32,matrix:[[1,0,0],[0,1,0],[0,0,1]],region:[[0,0],[1,0],[1,1],[0,1]]};
-async function setup({agree=true,fail='',during=null,simulation=false,saved=null}={}){
+async function setup({agree=true,fail='',during=null,simulation=false,saved=null,refine=false,forceLoop=false,qualityStop=false}={}){
     const fields={},calls=[],prompts=[];
     function el(id){
         assert.ok(html.includes(`id="${id}"`),id);
@@ -16,6 +16,18 @@ async function setup({agree=true,fail='',during=null,simulation=false,saved=null
     const v=name=>el('vision-'+name);
     v('plane').value='白纸平面';v('limit').valueAsNumber=1;
     v('seconds').valueAsNumber=1;v('pwm').valueAsNumber=50;
+    v('refine').checked=refine;v('sigma').valueAsNumber=.1;
+    let refinementRound=0;
+    const optimized={...savedRecord,method:'iterative',rms_px:.1,
+        precision:{sigma_camera_px:.1,rms_min_px:.14,rms_max_px:.19,raster_step_px:1,raster_rms_px:.408},
+        refinement:{iteration:2,best_iteration:1,projections:8,stop_reason:'连续两轮改善不足',
+            trace:[{iteration:0,rms_px:.2,max_px:.3,fit_count:42,accepted:true},
+                   {iteration:1,rms_px:.1,max_px:.2,fit_count:66,accepted:true},
+                   {iteration:2,rms_px:.11,max_px:.21,fit_count:90,accepted:false}]}};
+    if(qualityStop){optimized.refinement={iteration:1,best_iteration:0,projections:5,adaptive:true,
+        best_square_px:100,square_px:64,stop_reason:'小方块识别质量不足',limit_detail:'小方块边缘模糊',
+        trace:[{iteration:0,rms_px:.2,max_px:.3,fit_count:42,square_px:100,accepted:true},
+               {iteration:1,rms_px:null,max_px:null,fit_count:42,square_px:64,camera_min_px:42,accepted:false}]};}
     v('sample').decode=async()=>{};
     let now=0,timer=null;
     const advance=async ms=>{
@@ -37,9 +49,18 @@ async function setup({agree=true,fail='',during=null,simulation=false,saved=null
             if(data.action===fail)throw Error('采集失败');
             if(during)await during(data.action,v);
             const result={status:{enabled:true,saved},open:{session:'test'},
-                save:{enabled:true,saved:savedRecord},'manual-frame':{jpeg:'image',targets:[]},
-                'manual-fit':{record:savedRecord}};
-            return {json:async()=>result[data.action]||{count:12,max_px:.2,coverage:32,jpeg:'image'}};
+                save:{enabled:true,saved:refine?optimized:savedRecord},'manual-frame':{jpeg:'image',targets:[]},
+                'manual-fit':{record:savedRecord},recheck:{passed:true,max_px:.3,mean_px:.1,tolerance:1,count:13,jpeg:'image'}};
+            let next;
+            if(refine){
+                if(data.action==='refine-fit')refinementRound++;
+                next={codes:'squares',squares:'crosses',crosses:'refine-fit','refine-fit':'refine-check',
+                    'refine-check':refinementRound>=2&&!forceLoop?'final-check':'refine-fit','final-check':'save'}[data.action];
+                if(qualityStop&&data.action==='refine-fit')next='final-check';
+            }
+            return {json:async()=>result[data.action]||{count:12,max_px:.2,coverage:32,jpeg:'image',next,
+                ...(next?{record:next==='save'?optimized:null,progress:{iteration:refinementRound,max_iterations:4,
+                    trace:optimized.refinement.trace,stop_reason:next==='save'?'连续两轮改善不足':''}}:{})}};
         }});
     await vm.runInContext(script+'\ninitVision()',context);
     return {v,el,context,listeners,calls,prompts,actions:()=>calls.map(c=>c.action||c.url),advance,hasTimer:()=>!!timer};
@@ -66,6 +87,87 @@ test('simulation shows each decoded frame for five seconds with continuous total
     assert.equal(v('progress').value,3);
     assert.equal(v('review').hidden,false);
     assert.deepEqual(prompts,[]);
+});
+
+test('iterative workflow has one bounded consent and a final check before saving precision',async()=>{
+    const {v,actions,prompts}=await setup({refine:true});
+    v('again').onclick();await v('begin').onclick();
+    assert.equal(prompts.length,1);assert.match(prompts[0],/最多 12 次.*累计投影最多 12 秒/);
+    assert.deepEqual(actions().slice(2),['codes','squares','crosses','refine-fit','refine-check','refine-fit','refine-check','final-check']);
+    assert.equal(v('review').hidden,false);
+    assert.equal(v('quality').hidden,false);
+    assert.equal(v('theory').textContent,'0.140–0.190 px');
+    assert.match(v('convergence').textContent,/连续两轮改善不足.*第 1 轮/);
+    assert.match(v('trace').textContent,/保留前值/);
+    assert.match(v('assumptions').textContent,/不是精度保证/);
+    assert.ok(!actions().includes('save'));
+    await v('save').onclick();
+    assert.equal(v('quality').hidden,false);
+    assert.equal(v('rms').textContent,'0.100 px');
+});
+
+test('iterative simulation holds all eight captures for five seconds and finishes progress early',async()=>{
+    const {v,actions,advance}=await setup({simulation:true,refine:true});
+    v('again').onclick();const run=v('begin').onclick();await advance(0);
+    const sequence=['codes','squares','crosses','refine-fit','refine-check','refine-fit','refine-check','final-check'];
+    for(const [i,stage] of sequence.entries()){
+        assert.equal(actions().at(-1),stage);assert.equal(v('progress').value,i);
+        assert.equal(v('review').hidden,true);await advance(5000);
+    }
+    await run;assert.equal(v('progress').value,8);assert.equal(v('progress').max,8);
+    assert.equal(v('review').hidden,false);
+});
+
+test('failed final verification does not offer save or replace saved calibration',async()=>{
+    const {v,actions}=await setup({refine:true,fail:'final-check',saved:savedRecord});
+    v('again').onclick();await v('begin').onclick();
+    assert.equal(v('save').hidden,true);assert.ok(!actions().includes('save'));
+    assert.match(v('error').textContent,/最终独立采集验证.*采集失败/);
+    await v('cancel').onclick();assert.equal(v('saved-error').textContent,'0.200 px');
+});
+
+test('iterative client enforces capture budget even if server never converges',async()=>{
+    const {v,actions}=await setup({refine:true,forceLoop:true});
+    v('again').onclick();await v('begin').onclick();
+    assert.equal(actions().filter(x=>['codes','squares','crosses','refine-fit','refine-check'].includes(x)).length,12);
+    assert.equal(v('save').hidden,true);assert.match(v('error').textContent,/投影次数上限/);
+});
+
+test('adaptive quality stop still requires final verification and displays unmeasurable samples',async()=>{
+    const {v,actions}=await setup({refine:true,qualityStop:true});
+    v('again').onclick();await v('begin').onclick();
+    assert.deepEqual(actions().slice(2),['codes','squares','crosses','refine-fit','final-check']);
+    assert.equal(v('review').hidden,false);
+    assert.match(v('trace').textContent,/64 × 64 px.*最短成像 42.0 相机 px.*识别未通过/);
+    assert.match(v('trace').textContent,/停止原因：小方块边缘模糊/);
+    assert.match(v('convergence').textContent,/保留初步标定.*100 px/);
+    assert.ok(!actions().includes('save'));
+});
+
+test('quick recheck requires saved calibration and consent, never saves a fitted result',async()=>{
+    const empty=await setup();assert.equal(empty.v('recheck-panel').hidden,true);
+    const {v,actions,prompts}=await setup({saved:savedRecord,simulation:true});
+    assert.equal(v('recheck-panel').hidden,false);
+    await v('recheck').onclick();
+    assert.match(v('recheck-result').textContent,/复核通过/);
+    assert.match(v('recheck-result').textContent,/0.300 px/);
+    assert.ok(actions().includes('recheck'));
+    assert.ok(!actions().includes('save'));
+    assert.equal(prompts.length,1);
+    const no=await setup({saved:savedRecord,simulation:true,agree:false});
+    await no.v('recheck').onclick();
+    assert.ok(!no.actions().includes('open'));
+});
+
+test('recheck hardware validates explicit light parameters and shows acquisition error',async()=>{
+    const {v,actions}=await setup({saved:savedRecord,fail:'recheck'});
+    await v('recheck').onclick();
+    assert.ok(!actions().includes('open'));
+    assert.match(v('recheck-result').textContent,/填写/);
+    v('recheck-seconds').valueAsNumber=1;v('recheck-pwm').valueAsNumber=50;
+    await v('recheck').onclick();
+    assert.match(v('recheck-result').textContent,/采集失败/);
+    assert.equal(v('recheck-stop').hidden,true);
 });
 
 test('stopping during a simulated frame releases the camera without waiting for the timer',async()=>{

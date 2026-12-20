@@ -134,6 +134,7 @@ textarea{width:100%;min-height:100px;resize:vertical;font:12px/1.6 ui-monospace,
 #vision-data .calibration-data{grid-template-columns:minmax(0,1fr) minmax(0,1.5fr)}
 @media(max-width:600px){.calibration-results{grid-template-columns:1fr;gap:12px}.calibration-results>div{display:flex;justify-content:space-between;gap:16px}.calibration-results dd{margin:0}#vision-data .calibration-data{grid-template-columns:1fr}}
 @media(max-width:600px){.calibration-data{grid-template-columns:1fr}.settings-tabs{gap:0}.settings-tabs button{padding:10px 12px}.settings-layout>.panel{padding:18px 0}}
+.matrix-fields{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin:14px 0}.matrix-fields label{font-size:12px;margin:0}.matrix-preview{display:grid;grid-template-columns:minmax(0,2fr) minmax(180px,1fr);gap:16px;margin:14px 0}.matrix-preview img{width:100%;background:#080808}.matrix-preview pre{font-size:12px;margin:0;max-height:260px;overflow:auto}.matrix-actions{display:flex;gap:10px;flex-wrap:wrap}.matrix-actions button{width:auto}#matrix-progress{width:100%;height:6px;margin-top:12px}#vision-recheck-result{white-space:pre-line;font-size:14px}#vision-recheck-image{width:100%;max-height:240px;object-fit:contain;background:#111}@media(max-width:700px){.matrix-fields{grid-template-columns:repeat(2,minmax(0,1fr))}.matrix-preview{grid-template-columns:1fr}}
 </style></head><body>
 <dialog id="history-dialog" aria-labelledby="history-title"><div class="toolbar"><h2 id="history-title">曝光记录</h2><button id="history-close" aria-label="关闭历史详情" title="关闭">×</button></div><p id="history-detail-status" class="hint"></p><img id="history-image" alt="历史曝光图案"><video id="history-video" controls playsinline hidden aria-label="曝光录像"></video><div class="small-actions"><a id="history-image-download" class="download">下载 PNG</a><a id="history-config-download" class="download">下载配置</a><a id="history-video-download" class="download" hidden>下载 MP4</a></div><details><summary>完整配置</summary><pre id="history-config"></pre></details></dialog>
 <dialog id="panel-confirm" aria-labelledby="confirm-title"><form method="dialog"><h2 id="confirm-title">确认操作</h2><p id="confirm-message"></p><div class="actions"><button value="cancel" autofocus>取消</button><button id="confirm-accept" value="accept">确认继续</button></div></form></dialog>
@@ -232,6 +233,23 @@ textarea{width:100%;min-height:100px;resize:vertical;font:12px/1.6 ui-monospace,
 <label class="check"><input id="covered" type="checkbox" disabled><span id="covered-label">已核对当前预览与参数，关闭 UV 遮光罩，准备曝光</span></label>
 <div class="actions"><button id="start" class="start" disabled>开始曝光</button><button id="stop" class="stop" disabled>停止任务</button></div><p id="elapsed" class="hint">待机</p><p id="error" class="error" role="alert"></p><details><summary>运行日志</summary><pre id="log"></pre></details></section>
 <section class="panel diagnostic"><details id="diagnostic-details"><summary id="diagnostic-title">设备自检与连接</summary><p id="service" class="hint">服务连接中</p><button id="diagnose">运行自检（不曝光）</button><p class="hint" id="diagnostic-hint">检测启动、通信、复用和待机，结束后关闭投影控制器。SPI 仅检测接口打开；不验证光输出。</p><p id="hardware" class="hint">硬件未检测</p><pre id="checks"></pre></details></section></aside></div>
+<section class="history-panel"><details id="matrix-panel"><summary>曝光测试矩阵</summary>
+<p class="hint">固定 PWM，按行逐格曝光白色方块。编号与时间仅在预览旁显示，不投影到材料。</p>
+<div class="matrix-fields">
+<label>行<input id="matrix-rows" type="number" min="1" max="4" step="1" value="2"></label>
+<label>列<input id="matrix-columns" type="number" min="1" max="4" step="1" value="3"></label>
+<label>方块宽 px<input id="matrix-width" type="number" min="8" max="1000" step="1" value="160"></label>
+<label>方块高 px<input id="matrix-height" type="number" min="8" max="1000" step="1" value="160"></label>
+<label>间隔 px<input id="matrix-gap" type="number" min="8" max="500" step="1" value="40"></label>
+<label>中心 X 偏移 px<input id="matrix-x" type="number" min="-2560" max="2560" step="1" value="0"></label>
+<label>中心 Y 偏移 px<input id="matrix-y" type="number" min="-1440" max="1440" step="1" value="0"></label>
+<label>起始时间 s<input id="matrix-first" type="number" min="0.1" max="120" step="0.1" value="2"></label>
+<label>逐格增加 s<input id="matrix-step" type="number" min="0" max="120" step="0.1" value="2"></label>
+<label>PWM<input id="matrix-pwm" type="number" min="1" max="1023" step="1" value="100"></label>
+</div><div id="matrix-preview" class="matrix-preview" hidden><img id="matrix-image" alt="曝光矩阵布局，时间对应右侧行列编号"><pre id="matrix-table"></pre></div>
+<div class="matrix-actions"><button id="matrix-preview-button">预览矩阵</button><button id="matrix-start" class="start" disabled>开始矩阵曝光</button><button id="matrix-stop" class="stop" disabled>停止矩阵</button></div>
+<progress id="matrix-progress" max="1" value="0" aria-label="已完成格数" hidden></progress><p id="matrix-status" class="hint" role="status"></p><p id="matrix-error" class="error" role="alert"></p>
+</details></section>
 <section class="history-panel"><p id="history-save-error" class="error" role="alert"></p><details id="exposure-history"><summary>历史记录</summary><p id="history-message" class="hint" role="status"></p><div id="history-list"></div><div class="history-footer"><button id="history-refresh" title="刷新历史记录" aria-label="刷新历史记录">↻</button><button id="history-more" hidden>加载更多</button><span class="hint">自动保存图案、配置与录像</span></div></details></section></main>
 <main id="settings-page" class="settings-layout" aria-label="设置" hidden>
 <div class="settings-intro"><h2 tabindex="-1" id="settings-heading">设置</h2><nav class="settings-tabs" aria-label="设置分类"><button data-settings="exposure" aria-pressed="true">曝光</button><button data-settings="calibration" aria-pressed="false">标定</button><button data-settings="wifi" aria-pressed="false">Wi-Fi</button><button data-settings="firmware" aria-pressed="false">固件更新</button></nav><p id="settings-task-note" class="hint" hidden>任务运行中</p></div>
@@ -287,7 +305,11 @@ textarea{width:100%;min-height:100px;resize:vertical;font:12px/1.6 ui-monospace,
 <div class="calibration-heading"><h3 id="vision-title">视觉对位</h3><span id="vision-state" class="hint">未标定</span></div>
 <p class="hint" id="vision-summary"></p>
 <div id="vision-controls" hidden>
-<div id="vision-saved"><dl id="vision-saved-results" class="calibration-results" hidden><div><dt>工作面</dt><dd id="vision-saved-plane"></dd></div><div><dt>最大验证误差</dt><dd id="vision-saved-error"></dd></div><div><dt>有效区域</dt><dd id="vision-saved-coverage"></dd></div></dl><button id="vision-again">开始标定</button></div>
+<div id="vision-saved"><dl id="vision-saved-results" class="calibration-results" hidden><div><dt>工作面</dt><dd id="vision-saved-plane"></dd></div><div><dt>最大验证误差</dt><dd id="vision-saved-error"></dd></div><div><dt>有效区域</dt><dd id="vision-saved-coverage"></dd></div></dl><button id="vision-again">开始标定</button>
+<details id="vision-recheck-panel" hidden><summary>快速复核</summary><p class="hint">在原工作面高度放平白纸，投影一次十字图，检查现有映射，不改变标定。</p>
+<div id="vision-recheck-light" class="row"><label>投影时间 s<input id="vision-recheck-seconds" type="number" min="0.1" max="3" step="0.1" placeholder="0.1–3"></label><label>PWM<input id="vision-recheck-pwm" type="number" min="1" max="1023" step="1" placeholder="1–1023"></label></div>
+<div class="small-actions"><button id="vision-recheck">白纸已放好，开始复核</button><button id="vision-recheck-stop" class="stop" hidden>停止复核</button></div>
+<p id="vision-recheck-result" role="status"></p><img id="vision-recheck-image" alt="快速复核相机照片" hidden></details></div>
 <div id="vision-editor" class="calibration-editor" hidden>
 <div class="mode-picker"><button id="vision-mode-auto" aria-pressed="true">自动标定</button><button id="vision-mode-manual" aria-pressed="false">手动选点</button></div>
 <div id="vision-manual-panel" hidden>
@@ -306,12 +328,15 @@ textarea{width:100%;min-height:100px;resize:vertical;font:12px/1.6 ui-monospace,
 <p class="hint">白纸覆盖投影区域，固定相机和焦距。标定期间不要移动白纸。</p>
 <details><summary>标定参数</summary>
 <div class="row"><label>工作面<input id="vision-plane" value="曝光平面" maxlength="48"></label><label>最大误差（px）<input id="vision-limit" type="number" min="0.01" max="10" step="0.01" value="1"></label></div>
+<label class="check"><input id="vision-refine" type="checkbox" checked>自适应缩小与精修</label>
+<label>相机点定位噪声假设 σ（相机 px）<input id="vision-sigma" type="number" min="0.01" max="2" step="0.01" value="0.1"></label>
+<p class="hint">按成像质量尝试 100 → 64 → 40 → 24 px，最多 4 轮；不清晰或验证变差时保留较好结果。σ 仅用于理论估算。</p>
 </details>
-<div id="vision-light" hidden><div class="row"><label>单轮投影（秒）<input type="number" id="vision-seconds" min="0.1" max="3" step="0.1" placeholder="0.1–3"></label><label>PWM<input type="number" id="vision-pwm" min="1" max="1023" step="1" placeholder="1–1023"></label></div><p class="hint">确认后自动投影 3 次。相机默认 20 ms、0 dB，可在上方手动设置。</p></div>
+<div id="vision-light" hidden><div class="row"><label>单次投影（秒）<input type="number" id="vision-seconds" min="0.1" max="3" step="0.1" placeholder="0.1–3"></label><label>PWM<input type="number" id="vision-pwm" min="1" max="1023" step="1" placeholder="1–1023"></label></div><p class="hint">基础标定 3 次；开启精修最多 12 次。相机默认 20 ms、0 dB。</p></div>
 </div>
 <div id="vision-running" hidden>
 <p><span id="vision-round" role="status"></span><small id="vision-time"></small></p>
-<progress id="vision-progress" max="3" value="0" aria-label="自动标定总进度"></progress></div>
+<progress id="vision-progress" max="3" value="0" aria-label="自动标定总进度"></progress><p id="vision-iteration-status" class="hint"></p></div>
 <img id="vision-sample" hidden alt="本轮相机采集结果">
 <div id="vision-review" hidden>
 <p id="vision-result" role="status"></p>
@@ -321,6 +346,7 @@ textarea{width:100%;min-height:100px;resize:vertical;font:12px/1.6 ui-monospace,
 </div>
 </div>
 </div>
+<div id="vision-quality" hidden><dl class="calibration-results"><div><dt>最终验证 RMS</dt><dd id="vision-rms"></dd></div><div><dt>理论定位 RMS（模型）</dt><dd id="vision-theory"></dd></div></dl><p id="vision-convergence" class="hint"></p><details><summary>精度估算与迭代记录</summary><p id="vision-assumptions" class="hint"></p><pre id="vision-trace" style="font-size:12px;white-space:pre-wrap"></pre></details></div>
 <details id="vision-data" class="calibration-parameters" hidden><summary>查看参数与有效区域</summary><div class="calibration-data"><svg id="vision-map" viewBox="0 0 2560 1440" role="img" aria-label="DLP 全幅与对位有效区域"><rect width="2560" height="1440" fill="#111"/><polygon id="vision-map-region" fill="#6ed6bd30" stroke="#6ed6bd" stroke-width="8"/><path d="M70 220V70H260" fill="none" stroke="#ddd" stroke-width="6"/><text x="280" y="90" fill="#ddd" font-size="50">X</text><text x="50" y="290" fill="#ddd" font-size="50">Y</text></svg><pre id="vision-matrix"></pre><p class="hint" id="vision-data-label"></p></div><button id="vision-reset">清除标定</button></details>
 </div><p class="error" id="vision-error" role="alert"></p>
 </section>
@@ -471,7 +497,7 @@ let importedFile=null,gesture=null,gestureMode='move';
 let visionPhoto='',visionPending=false,visionBlocked='';
 if(simulation){document.title='[模拟] '+document.title;el('simulation-notice').hidden=false;el('start').textContent='开始模拟曝光';el('stop').textContent='停止模拟任务';el('diagnose').textContent='运行模拟自检';el('diagnostic-title').textContent='模拟自检与连接';el('diagnostic-hint').textContent='演示自检过程与结果，不访问 GPIO、I²C、SPI 或光源。';el('covered-label').textContent='已核对当前预览与参数，我知道这是模拟';el('hardware').textContent='未连接硬件';el('elapsed').textContent='模拟待机';}
 function fresh(){return previewRevision===revision&&previewPayload!==null&&previewMeta!==null;}
-function buttons(){const locked=busy||submitting||settingsPending||Boolean(gesture)||(typeof otaLocked==='function'&&otaLocked());for(const id of [...editFields,...moveFields,'reset','seconds','pwm','uv-record'])el(id).disabled=locked;el('threshold').disabled=locked||!el('binary').checked;el('start').disabled=locked||!connected||rendering||!fresh()||!el('covered').checked;el('stop').disabled=!busy||submitting;el('global-stop').disabled=el('stop').disabled;el('settings-task-note').hidden=!busy;el('diagnose').disabled=locked||!connected;el('preview').disabled=locked||rendering;el('covered').disabled=locked||!fresh()||rendering;el('download').setAttribute('aria-disabled',String(!fresh()||rendering));el('download').tabIndex=fresh()&&!rendering?0:-1;for(const id of ['cal-save','cal-clear','defaults-save','defaults-apply','settings-reload','network-refresh'])el(id).disabled=locked||!connected;el('wifi-connect').disabled=locked||!connected||!networkState?.can_connect||!el('wifi-profile').value||!el('wifi-confirm').checked;wifiButtons(locked);syncDrawingTools(locked);if(typeof syncCalibrationWizard==='function')syncCalibrationWizard();if(typeof syncOTAButtons==='function')syncOTAButtons();}
+function buttons(){const locked=busy||submitting||settingsPending||Boolean(gesture)||(typeof otaLocked==='function'&&otaLocked());for(const id of [...editFields,...moveFields,'reset','seconds','pwm','uv-record'])el(id).disabled=locked;el('threshold').disabled=locked||!el('binary').checked;el('start').disabled=locked||!connected||rendering||!fresh()||!el('covered').checked;el('stop').disabled=!busy||submitting;el('global-stop').disabled=el('stop').disabled;el('settings-task-note').hidden=!busy;el('diagnose').disabled=locked||!connected;el('preview').disabled=locked||rendering;el('covered').disabled=locked||!fresh()||rendering;el('download').setAttribute('aria-disabled',String(!fresh()||rendering));el('download').tabIndex=fresh()&&!rendering?0:-1;for(const id of ['cal-save','cal-clear','defaults-save','defaults-apply','settings-reload','network-refresh'])el(id).disabled=locked||!connected;el('wifi-connect').disabled=locked||!connected||!networkState?.can_connect||!el('wifi-profile').value||!el('wifi-confirm').checked;wifiButtons(locked);syncDrawingTools(locked);if(typeof syncCalibrationWizard==='function')syncCalibrationWizard();if(typeof syncOTAButtons==='function')syncOTAButtons();if(typeof matrixControlsReady!=='undefined'&&matrixControlsReady)syncMatrix();}
 function wifiButtons(locked){
     const unavailable=locked||!connected,disabled=unavailable||!networkState?.can_add;
     for(const id of ['wifi-ssid','wifi-security','wifi-password','wifi-hidden','wifi-autoconnect','wifi-add-confirm'])el(id).disabled=disabled;
@@ -767,6 +793,7 @@ async function poll(){
         else{el('hardware').textContent=s.active?(s.task_kind==='diagnostic'?'硬件自检中…':'曝光任务进行中'):h?((h.ok?'最近自检通过（非实时就绪）':'硬件自检失败')+(h.checked_at?' · '+new Date(h.checked_at).toLocaleString():'')):'硬件未检测';el('elapsed').textContent=s.active?(s.task_kind==='diagnostic'?`自检已运行 ${s.elapsed} 秒`:`任务已运行 ${s.elapsed} 秒 · 设定曝光 ${s.seconds} 秒（耗时含初始化）`):s.phase;}
         el('checks').textContent=h?[h.startup_seconds!=null?'启动耗时：'+h.startup_seconds+' 秒':'',...Object.entries(h.checks||{}).map(([key,value])=>key+'：'+value),h.error||''].filter(Boolean).join('\n'):'';el('log').textContent=s.log;el('history-save-error').textContent=s.history_error||'';
         if(typeof renderOTA==='function'&&s.ota)renderOTA(s.ota);
+        if(typeof renderMatrixStatus==='function')renderMatrixStatus(s);
     }catch(error){connected=false;el('state').textContent='连接中断';el('service').textContent=error.message||'服务离线';el('hardware').textContent=simulation?'模拟连接中断 · 未连接硬件':'连接中断，硬件状态未知';}
     finally{polling=false;if(gesture&&(busy||submitting||settingsPending||!connected))finishGesture(true);buttons();refreshNetworkAddresses();refreshMachine();refreshHistory();}
 }
@@ -1267,13 +1294,61 @@ el('history-refresh').onclick=()=>{historySignature='';refreshHistory(true);};
 el('history-more').onclick=()=>refreshHistory(true,true);
 window.addEventListener('hashchange',()=>{refreshMachine(true);refreshHistory(true);});
 // End machine and history controls.
+// Exposure matrix: a separate, previewed server-owned batch, never a browser timer.
+const matrixFields=['rows','columns','width','height','gap','x','y','first','step','pwm'];
+let matrixPreview=null,matrixPending=false,matrixActive=false;
+var matrixControlsReady=true;
+function matrixOptions(){return Object.fromEntries(matrixFields.map(k=>[k,numeric('matrix-'+k)]));}
+function syncMatrix(){
+    const locked=busy||submitting||settingsPending||visionPending||matrixPending||!connected||Boolean(gesture)||Boolean(calibrationWizard)||otaLocked();
+    for(const k of matrixFields)el('matrix-'+k).disabled=locked;
+    el('matrix-preview-button').disabled=locked;el('matrix-start').disabled=locked||!matrixPreview;
+    el('matrix-stop').disabled=!matrixActive;
+}
+function renderMatrixStatus(s){
+    matrixActive=Boolean(s.active&&s.matrix);
+    if(s.matrix){
+        const m=s.matrix;el('matrix-progress').hidden=false;el('matrix-progress').max=m.total;el('matrix-progress').value=m.completed;
+        el('matrix-status').textContent=`${s.phase} · 已完成 ${m.completed}/${m.total}`;
+        if(m.error)el('matrix-error').textContent=m.error;
+    }
+    syncMatrix();
+}
+function invalidateMatrix(){matrixPreview=null;el('matrix-preview').hidden=true;el('matrix-error').textContent='';syncMatrix();}
+for(const k of matrixFields)el('matrix-'+k).addEventListener('input',invalidateMatrix);
+el('matrix-preview-button').onclick=async()=>{
+    syncMatrix();if(el('matrix-preview-button').disabled)return;
+    matrixPreview=null;matrixPending=true;syncMatrix();el('matrix-error').textContent='';
+    try{
+        const result=await (await post('/api/matrix/preview',{matrix:matrixOptions()})).json();
+        matrixPreview=result.plan;el('matrix-image').src='data:image/png;base64,'+result.png;
+        el('matrix-table').textContent=result.plan.cells.map(c=>`${c.index}. 第 ${c.row} 行 / 第 ${c.column} 列  ${c.seconds.toFixed(3)} s`).join('\n')+`\n\n累计曝光 ${result.plan.total_seconds.toFixed(3)} s · PWM ${result.plan.parameters.pwm}\n耗时另含逐格初始化与传图`;
+        el('matrix-preview').hidden=false;
+    }catch(e){el('matrix-error').textContent=e.message;el('matrix-preview').hidden=true;}
+    finally{matrixPending=false;syncMatrix();}
+};
+el('matrix-start').onclick=async()=>{
+    syncMatrix();if(el('matrix-start').disabled)return;
+    const shown=matrixPreview;
+    const message=`${simulation?'模拟':'执行'} ${shown.cells.length} 格矩阵曝光，累计 ${shown.total_seconds.toFixed(3)} 秒，PWM ${shown.parameters.pwm}。${simulation?'':'请确认材料位置、遮光和 UV 防护。'}关闭网页不会停止整组任务，停止后不会续跑。开始？`;
+    if(!await askConfirmation(message))return;
+    syncMatrix();if(el('matrix-start').disabled||matrixPreview!==shown)return;
+    submitting=true;matrixPending=true;statusEpoch++;el('covered').checked=false;buttons();syncMatrix();
+    try{
+        const result=await (await post('/api/matrix/start',{matrix:matrixOptions(),expected_plan_hash:shown.hash,confirm:true})).json();
+        busy=result.active;matrixPreview=null;renderMatrixStatus(result);
+    }catch(e){el('matrix-error').textContent=e.message;}
+    finally{matrixPending=false;submitting=false;await poll();buttons();syncMatrix();}
+};
+el('matrix-stop').onclick=()=>el('stop').click();
+// End exposure matrix controls.
 async function initialize(){drawCoordinateAxes();sourceVisibility();settingsPending=true;buttons();try{await loadSettings();applyDefaults();}catch(error){el('settings-storage').textContent=error.message;pollTimer=setInterval(poll,1000);}finally{settingsPending=false;}preview();await poll();if(location.hash==='#settings')await panelAction('network-message',readNetwork);}
 // Registration is a display layer. Only an opaque shot handle accompanies the checked PNG.
 function syncVision(locked){
     const disabled=locked||!connected||visionPending||(typeof calibrationWizard!=='undefined'&&Boolean(calibrationWizard));
-    for(const id of ['begin','toggle','refresh','save','reset','exit','again','retry','manual-frame','manual-calculate','manual-save','mode-auto','mode-manual'])el('vision-'+id).disabled=disabled;
+    for(const id of ['begin','toggle','refresh','save','reset','exit','again','retry','manual-frame','manual-calculate','manual-save','mode-auto','mode-manual','recheck'])el('vision-'+id).disabled=disabled;
     el('cal-auto-run').disabled=disabled;
-    for(const id of ['manual-fit','manual-check','manual-target','manual-kind','plane','limit','seconds','pwm'])el('vision-'+id).disabled=visionPending;
+    for(const id of ['manual-fit','manual-check','manual-target','manual-kind','plane','limit','seconds','pwm','recheck-seconds','recheck-pwm','refine','sigma'])el('vision-'+id).disabled=visionPending;
     for(const id of ['dx','dy','tolerance'])el('cal-auto-'+id).disabled=visionPending;
     el('vision-cancel').disabled=visionPending&&el('vision-running').hidden;
     if(visionPending||visionBlocked){el('start').disabled=true;el('covered').disabled=true;}
@@ -1282,8 +1357,18 @@ async function initVision(){
     const v=name=>el('vision-'+name);
     let saved=null,session='',heartbeat,expiry,epoch=0,step=0;
     let manualReady=false,manualFrame=false,manualMode=false,scaleResult=null;
+    let rechecking=false;
     const undo=[];
     function showTransform(record,draft=false){
+        const quality=record?.precision,refinement=record?.refinement;
+        v('quality').hidden=!quality||step===1||step===2;
+        if(quality&&refinement){
+            v('rms').textContent=`${record.rms_px.toFixed(3)} px`;
+            v('theory').textContent=`${quality.rms_min_px.toFixed(3)}–${quality.rms_max_px.toFixed(3)} px`;
+            v('convergence').textContent=`${refinement.stop_reason} · 保留${refinement.best_iteration?'第 '+refinement.best_iteration+' 轮精修':'初步标定'}${refinement.adaptive?' · 最近采用 '+refinement.best_square_px+' px 采样':''} · ${refinement.projections} 次投影`;
+            v('assumptions').textContent=`假设相机点定位每轴 σ = ${quality.sigma_camera_px} 相机 px，经透视映射换算为 DLP 平面二维 RMS；不含标定参数不确定度、镜头畸变、失焦或机械漂移，不是精度保证。DLP 整数像素定位步长 ${quality.raster_step_px} px；均匀舍入模型二维 RMS ${quality.raster_rms_px.toFixed(3)} px，与亚像素拟合精度分开。`;
+            v('trace').textContent=refinement.trace.map(t=>`${t.iteration?'精修 '+t.iteration:'初步标定'}${t.square_px?' · '+t.square_px+' × '+t.square_px+' px':''}${Number.isFinite(t.camera_min_px)?' · 最短成像 '+t.camera_min_px.toFixed(1)+' 相机 px':''} · ${Number.isFinite(t.rms_px)?'RMS '+t.rms_px.toFixed(3)+' px · 最大 '+t.max_px.toFixed(3)+' px':'识别未通过'} · ${t.fit_count} 点 · ${t.accepted?'采用':'保留前值'}`).join('\n')+`\n最终独立采集 · RMS ${record.rms_px.toFixed(3)} px · 最大 ${record.max_px.toFixed(3)} px`+(refinement.limit_detail?'\n停止原因：'+refinement.limit_detail:'');
+        }
         v('data').hidden=!record?.matrix||step===1||step===2;
         v('reset').hidden=draft||!saved||step!==0;
         if(!record?.matrix)return;
@@ -1293,7 +1378,7 @@ async function initVision(){
     }
     const stages=['codes','squares','crosses'],names=['编码定位','100 × 100 px 方块','十字验证'];
     let cancelHold;
-    function holdSimulatedFrame(index){
+    function holdSimulatedFrame(index,total=stages.length){
         const duration=5000,start=performance.now();
         const progress=v('progress'),time=v('time');
         return new Promise(resolve=>{
@@ -1302,7 +1387,7 @@ async function initVision(){
             function tick(){
                 const remaining=Math.max(0,duration-(performance.now()-start));
                 progress.value=index+1-remaining/duration;
-                const label=`本轮剩余 ${Math.ceil(remaining/1000)} 秒 · ${Math.floor(progress.value/stages.length*100)}%`;
+                const label=`本轮剩余 ${Math.ceil(remaining/1000)} 秒 · ${total>3?'投影上限进度 ':''}${Math.floor(progress.value/total*100)}%`;
                 if(time.textContent!==label)time.textContent=label;
                 if(remaining>0)timer=setTimeout(tick,Math.min(50,remaining));
                 else{cancelHold=null;resolve();}
@@ -1313,6 +1398,7 @@ async function initVision(){
     const call=async(action,args={})=>(await post('/api/camera/vision',{action,session,...args})).json();
     const lease=async(action,key=session)=>(await post('/api/camera/session',{action,session:key,confirm:true,share:true})).json();
     function display(status){
+        if(saved?.id!==status.saved?.id){v('recheck-result').textContent='';v('recheck-image').hidden=true;}
         if(saved?.id!==status.saved?.id){scaleResult=null;el('cal-auto-save').hidden=true;el('cal-auto-result').textContent='';}
         saved=status.saved;
         v('controls').hidden=v('toggle').hidden=!status.enabled;
@@ -1324,6 +1410,7 @@ async function initVision(){
         v('saved-error').textContent=saved?`${saved.max_px.toFixed(3)} px`:'';
         v('saved-coverage').textContent=saved?`${saved.coverage}%`:'';
         v('again').textContent=saved?'重新标定':'开始标定';
+        v('recheck-panel').hidden=!saved;v('recheck-light').hidden=simulation;
         if(saved){v('plane').value=saved.plane;v('limit').value=saved.tolerance;}
         setStep(0);
         showTransform(saved);
@@ -1334,6 +1421,7 @@ async function initVision(){
     }
     function setStep(next){
         step=next;
+        if(step===1||step===2)v('quality').hidden=true;
         v('wizard').hidden=!step;v('saved').hidden=!!step;v('editor').hidden=!step;
         v('summary').hidden=!!step;
         if(step<3){v('data').hidden=!!step||!saved?.matrix;v('data').open=false;}
@@ -1357,7 +1445,8 @@ async function initVision(){
         cancelHold?.();
         manualReady=manualFrame=false;v('manual-save').hidden=true;
         v('manual-photo').hidden=true;
-        const key=session,wasRunning=step===2;
+        const key=session,wasRunning=step===2||rechecking;
+        if(rechecking){v('recheck-result').textContent='复核已取消';v('recheck-stop').hidden=true;}
         v('error').textContent='';
         setStep(restart?1:0);
         if(!restart){manualMode=false;v('manual-panel').hidden=true;v('auto-panel').hidden=false;v('mode-auto').setAttribute('aria-pressed','true');v('mode-manual').setAttribute('aria-pressed','false');}
@@ -1422,6 +1511,29 @@ async function initVision(){
         v('message').textContent='';invalidate();preview();
     }
     v('again').onclick=()=>{if(visionPending)return;v('error').textContent='';setStep(1);};
+    v('recheck-stop').onclick=()=>cancel();
+    v('recheck').onclick=async()=>{
+        if(!saved||visionPending||busy)return;
+        const args={};
+        try{
+            if(el('cam-manual').checked)args.manual=manualCameraSettings();
+            if(!simulation){
+                args.seconds=v('recheck-seconds').valueAsNumber;args.pwm=v('recheck-pwm').valueAsNumber;
+                if(!(args.seconds>=.1&&args.seconds<=3&&Number.isInteger(args.pwm)&&args.pwm>=1&&args.pwm<=1023))throw Error('填写复核投影时间（0.1–3 秒）和 PWM（1–1023）');
+            }
+        }catch(e){v('recheck-result').textContent=e.message;return;}
+        if(!await askConfirmation(`确认在「${saved.plane}」等高处放平白纸，移除感光材料并做好 UV 防护？${simulation?'将模拟一次复核。':`将投影 1 次，${args.seconds} 秒，PWM ${args.pwm}。`}不修改原标定。`))return;
+        args.confirm_uv=true;
+        await task(async check=>{
+            rechecking=true;v('recheck-stop').hidden=false;v('recheck-image').hidden=true;
+            v('recheck-result').textContent='复核中…';exit();
+            try{
+                const result=await call('recheck',args);check();
+                v('recheck-result').textContent=`${result.passed?'复核通过':'复核不通过，请重新标定'} · ${result.count} 个检查点\n最大偏差 ${result.max_px.toFixed(3)} px · 平均 ${result.mean_px.toFixed(3)} px · 上限 ${result.tolerance} px\n原标定未修改`;
+                v('recheck-image').src='data:image/jpeg;base64,'+result.jpeg;v('recheck-image').hidden=false;
+            }finally{rechecking=false;v('recheck-stop').hidden=true;}
+        },'vision-recheck-result');
+    };
     function parameters(){
         const p={plane:v('plane').value.trim(),tolerance:v('limit').valueAsNumber};
         if(!p.plane||!(p.tolerance>=.01&&p.tolerance<=10))throw Error('填写工作面和 0.01–10 px 的误差上限');
@@ -1514,39 +1626,49 @@ async function initVision(){
     v('begin').onclick=async()=>{
         if(step!==1||visionPending||busy||!connected||submitting||document.hidden)return;
         v('error').textContent='';
-        const params={plane:v('plane').value.trim(),tolerance:v('limit').valueAsNumber};
+        const params={plane:v('plane').value.trim(),tolerance:v('limit').valueAsNumber,refine:v('refine').checked};
+        const limit=params.refine?12:3;
         const before=epoch;
         try{
             if(!params.plane||!(params.tolerance>=.01&&params.tolerance<=10))throw Error('请填写工作面及 0.01–10 px 的误差上限');
+            if(params.refine){params.sigma_camera_px=v('sigma').valueAsNumber;if(!(params.sigma_camera_px>=.01&&params.sigma_camera_px<=2))throw Error('请填写 0.01–2 相机 px 的定位噪声假设');}
             if(el('cam-manual').checked)params.manual=manualCameraSettings();
             if(!simulation){
                 params.seconds=v('seconds').valueAsNumber;params.pwm=v('pwm').valueAsNumber;
                 if(!(params.seconds>=.1&&params.seconds<=3&&params.pwm>=1&&params.pwm<=1023&&Number.isInteger(params.pwm)))throw Error('请填写单轮投影时间（0.1–3 秒）和 PWM（1–1023 整数）');
-                params.confirm_uv=await askConfirmation(`将自动投影 3 次，每次 ${params.seconds} 秒，PWM ${params.pwm}，并传送标定照片。请确认白纸已放好、感光材料已移除、UV 防护罩已关闭。现在开始？`);
+                params.confirm_uv=await askConfirmation(`将自动投影${params.refine?'最多':''} ${limit} 次，每次 ${params.seconds} 秒，PWM ${params.pwm}，累计投影最多 ${limit*params.seconds} 秒，并传送标定照片。请确认白纸已放好、感光材料已移除、UV 防护罩已关闭。现在开始？`);
                 if(!params.confirm_uv||before!==epoch||location.hash!=='#settings')return;
             }
         }catch(e){v('error').textContent=e.message;return;}
         if(busy||!connected||submitting||document.hidden)return;
-        exit();setStep(2);
+        exit();setStep(2);v('progress').max=limit;v('iteration-status').textContent='';
         await task(async check=>{
             const counts=[];
-            for(const [i,stage] of stages.entries()){
-                check();v('round').textContent=`第 ${i+1}/3 轮 · ${names[i]}…`;
+            let stage='codes',finished=false;
+            const labels={'codes':names[0],'squares':names[1],'crosses':'初步独立验证','refine-fit':'精修采样与拟合','refine-check':'精修独立验证','final-check':'最终独立采集验证'};
+            for(let i=0;i<limit;i++){
+                check();v('round').textContent=`第 ${i+1}/${limit} ${params.refine?'次投影':'轮'} · ${labels[stage]}…`;
                 v('time').textContent='';
                 const r=await call(stage,params);check();
+                if(r.progress){const p=r.progress,last=p.trace.at(-1);v('iteration-status').textContent=`精修 ${p.iteration}/${p.max_iterations}${p.adaptive?' · '+(r.next==='refine-fit'?'下轮方块 ':'本轮方块 ')+p.square_px+' px':''}${Number.isFinite(last?.rms_px)?' · 候选 RMS '+last.rms_px.toFixed(3)+' px':''}${p.stop_reason?' · '+p.stop_reason:''}`;}
                 v('sample').src='data:image/jpeg;base64,'+r.jpeg;v('sample').hidden=false;
                 if(simulation){
                     await v('sample').decode();check();
-                    await holdSimulatedFrame(i);check();
+                    await holdSimulatedFrame(i,limit);check();
                 }else v('progress').value=i+1;
-                counts.push(r.count+[' 个编码',' 个方块',' 个十字'][i]);
-                if(stage==='crosses'){
+                if(i<3)counts.push(r.count+[' 个编码',' 个方块',' 个十字'][i]);
+                if(r.next==='save'||(!params.refine&&stage==='crosses')){
+                    finished=true;v('progress').max=v('progress').value=i+1;
                     setStep(3);showTransform(r.record,true);
                     v('result').textContent=`${params.plane} · 验证通过（上限 ${params.tolerance} px）`;
                     v('max').textContent=`${r.max_px.toFixed(3)} px`;v('area').textContent=`${r.coverage}%`;
                     v('counts').textContent=counts.join(' · ');
+                    break;
                 }
+                stage=r.next||(!params.refine?stages[i+1]:null);
+                if(!Object.hasOwn(labels,stage))throw Error('标定流程不匹配，请刷新页面并更新服务');
             }
+            if(!finished)throw Error('已达到投影次数上限，未获得最终验证结果');
             setStep(3);
         });
     };

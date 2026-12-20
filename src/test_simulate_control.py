@@ -50,6 +50,26 @@ class SimulationTests(unittest.TestCase):
         Image.new('RGB', size, (color, color, color)).save(output, format='PNG')
         return base64.b64encode(output.getvalue()).decode()
 
+    def test_matrix_preview_confirmation_locks_and_stop(self):
+        from test_exposure_matrix import options
+        payload = options()
+        self.assert_http_error(403, '/api/matrix/preview', payload=payload, token=False)
+        preview = self.request('/api/matrix/preview', payload)
+        self.assertFalse(self.sim.active)
+        self.assert_http_error(400, '/api/matrix/start', payload=payload)
+        payload.update(confirm=True, expected_plan_hash=preview['plan']['hash'])
+        self.assert_http_error(403, '/api/matrix/start', payload=payload, token=False)
+        result = self.request('/api/matrix/start', payload)
+        self.assertTrue(result['active'])
+        self.assertEqual(result['task_kind'], 'matrix')
+        for endpoint in ('/api/start', '/api/matrix/start', '/api/settings', '/api/network/scan', '/api/ota/check'):
+            self.assert_http_error(409, endpoint, payload=payload)
+        self.request('/api/stop', {})
+        self.sim.recording.wait(timeout=5)
+        state = self.request('/api/status')
+        self.assertFalse(state['active'])
+        self.assertEqual(state['matrix']['completed'], 0)
+
     def test_observation_requires_consent_and_only_delivers_during_exposure(self):
         payload = dict(source='test',seconds=10)
         self.request('/api/preview',payload)
@@ -320,6 +340,11 @@ class SimulationTests(unittest.TestCase):
                    'secrets', 'threading', 'time', 'PIL', 'image_preview', 'base64', 'hashlib', 'app_settings', 'copy', 'uuid', 'wifi_config', 'network_preferences', 'calibration_workflow', 'simulated_ota', 'camera_session', 'simulated_camera', 'camera_geometry', 'numpy', 'exposure_history', 'machine_status'}
         allowed.update({'vision_alignment', 'vision_geometry', 'cv2'})
         allowed.add('exposure_recording')  # Optional FFmpeg encoding, no device access.
+        allowed.add('exposure_matrix')  # Shared scheduling; only injected simulated child launches.
+        matrix_tree = ast.parse(Path(__file__).with_name('exposure_matrix.py').read_text(encoding='utf-8'))
+        self.assertFalse(any(isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
+                             and isinstance(n.func.value, ast.Name) and n.func.value.id == 'subprocess'
+                             and n.func.attr != 'TimeoutExpired' for n in ast.walk(matrix_tree)))
         for filename in ('simulate_control.py', 'image_preview.py', 'app_settings.py', 'wifi_config.py', 'network_preferences.py', 'calibration_workflow.py', 'simulated_ota.py','camera_session.py','simulated_camera.py','camera_geometry.py','vision_alignment.py','vision_geometry.py'):
             tree = ast.parse(Path(__file__).with_name(filename).read_text(encoding='utf-8'))
             for node in ast.walk(tree):

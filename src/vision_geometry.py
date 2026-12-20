@@ -113,7 +113,15 @@ def coarse(diff):
     return h, len(keys)
 
 
-def measure(diff, h, points, crosses=False):
+class TargetQualityError(ValueError):
+    """A captured target is unusable; distinct from acquisition/device failures."""
+
+
+TARGET_SIZES = (100, 64, 40, 24)
+MIN_TARGET_CAMERA_PX = 12.0
+
+
+def measure(diff, h, points, crosses=False, observations=False, square_size=100, quality=None):
     # Rectify before centroiding; an oblique quad's centroid isn't its centre.
     image = np.asarray(rectify(Image.fromarray(diff), h))
     found = []
@@ -121,24 +129,125 @@ def measure(diff, h, points, crosses=False):
         left, top = round(x)-70, round(y)-70
         patch = image[top:top+141, left:left+141]
         if patch.shape != (141, 141) or patch.max() < 45:
-            raise ValueError(f'标记 ({x}, {y}) 未被完整拍到')
+            raise TargetQualityError(f'标记 ({x}, {y}) 未被完整拍到')
         mask = cv.threshold(patch, int(patch.max())*.5, 255, cv.THRESH_BINARY)[1]
         contours = [c for c in cv.findContours(mask, cv.RETR_EXTERNAL, cv.CHAIN_APPROX_SIMPLE)[0]
                     if cv.contourArea(c) > 80]
         if len(contours) != 1:
-            raise ValueError(f'标记 ({x}, {y}) 被遮挡或存在干扰')
+            raise TargetQualityError(f'标记 ({x}, {y}) 被遮挡或存在干扰')
         a, b, w, ht = cv.boundingRect(contours[0])
         m = cv.moments(mask, binaryImage=True)
         fill = m['m00']/(w*ht)
+        tolerance = max(3, .11*square_size)
         valid = (56 <= min(w, ht) <= max(w, ht) <= 75 and .21 < fill < .44 if crosses
-                 else 89 <= min(w, ht) <= max(w, ht) <= 111 and .9 < fill <= 1)
+                 else square_size-tolerance <= min(w, ht) <= max(w, ht) <= square_size+tolerance and .9 < fill <= 1)
         if not valid or min(a, b, 141-a-w, 141-b-ht) < 2:
-            raise ValueError(f'标记 ({x}, {y}) 形状异常，请检查清晰度和亮度')
+            raise TargetQualityError(f'标记 ({x}, {y}) 形状异常，请检查清晰度和亮度')
+        if quality is not None and not crosses:
+            centres, extents = [], []
+            for level in (.35, .65):
+                cut = cv.threshold(patch, float(patch.max())*level, 255, cv.THRESH_BINARY)[1]
+                cs = [c for c in cv.findContours(cut, cv.RETR_EXTERNAL, cv.CHAIN_APPROX_SIMPLE)[0]
+                      if cv.contourArea(c) > 80]
+                if len(cs) != 1:
+                    raise TargetQualityError('小方块阈值识别不稳定')
+                moments = cv.moments(cut, binaryImage=True)
+                centres.append([moments['m10']/moments['m00'], moments['m01']/moments['m00']])
+                extents.append(cv.boundingRect(cs[0])[2:])
+            shift = float(np.linalg.norm(np.asarray(centres[0])-centres[1]))
+            edge = max(abs(a-b) for a, b in zip(*extents))/square_size
+            quality['centroid_shift_px'] = max(quality.get('centroid_shift_px', 0), shift)
+            quality['edge_fraction'] = max(quality.get('edge_fraction', 0), edge)
+            if shift > .5 or edge > .25:
+                raise TargetQualityError('小方块边缘模糊或中心定位不稳定')
         found.append((left+m['m10']/m['m00'], top+m['m01']/m['m00']))
     observed = project(h, found)
     refined = h if crosses else fit(points, observed)
     error = np.linalg.norm(project(np.linalg.inv(refined), observed)-points, axis=1)
-    return refined, error
+    return (refined, error, observed) if observations else (refined, error)
+
+
+def refinement_targets(region, check_points, iteration, square_size=100):
+    """Progressively denser, shifted training grids; never train on check centres."""
+    spacing = (180, 170, 160, 150)[iteration-1]
+    offset = (31, 67, 103, 137)[iteration-1]
+    poly = hull(region)
+    points = [(x-.5, y-.5) for y in range(90+offset, 1350, spacing)
+              for x in range(90+offset, 2470, spacing)
+              if cv.pointPolygonTest(poly, (x, y), True) >= 82
+              and all(np.linalg.norm(np.array([x-.5, y-.5])-p) > 45 for p in check_points)]
+    if len(points) < 9 or area(points) < 80000:
+        raise ValueError('精修采样区域不足，请扩大相机重叠区')
+    image = Image.new('L', CANVAS)
+    draw = ImageDraw.Draw(image)
+    for x, y in points:
+        draw.rectangle((int(x)-square_size//2+1, int(y)-square_size//2+1,
+                        int(x)+square_size//2, int(y)+square_size//2), fill=255)
+    return image, points
+
+
+def camera_target_span(h, points, square_size):
+    """Minimum projected altitude, including shear/foreshortening, over all targets."""
+    smallest = float('inf')
+    half = square_size/2
+    for x, y in points:
+        corners = project(h, [(x-half,y-half),(x+half,y-half),(x+half,y+half),(x-half,y+half)])
+        if (corners < 2).any() or (corners > np.asarray(SENSOR)-3).any():
+            return 0.0
+        for i in range(4):
+            origin = corners[i]
+            edge = corners[(i+1)%4]-origin
+            length = float(np.linalg.norm(edge))
+            if length < 1e-8:
+                return 0.0
+            for j in (2, 3):
+                v = corners[(i+j)%4]-origin
+                smallest = min(smallest, abs(float(edge[0]*v[1]-edge[1]*v[0]))/length)
+    return smallest
+
+
+def cross_targets(points):
+    image = Image.new('L', CANVAS)
+    draw = ImageDraw.Draw(image)
+    for x, y in points:
+        draw.rectangle((x-32, y-5, x+32, y+5), fill=255)
+        draw.rectangle((x-5, y-32, x+5, y+32), fill=255)
+    return image
+
+
+def validation_stats(h, points, observed):
+    error = np.linalg.norm(project(np.linalg.inv(h), observed)-points, axis=1)
+    if not np.isfinite(error).all():
+        raise ValueError('验证结果不是有限数值')
+    return dict(max_px=float(error.max()), mean_px=float(error.mean()),
+                rms_px=float(np.sqrt(np.mean(error**2))))
+
+
+def precision_estimate(h, region, sigma_camera_px):
+    """First-order propagation of assumed isotropic camera-centroid noise.
+
+    Not a fitted-parameter confidence bound or a measured optical resolution.
+    Pixel placement quantization is reported separately, not used to stop fitting.
+    """
+    poly = hull(region)
+    samples = list(poly) + [poly.mean(axis=0)]
+    low, high = poly.min(axis=0), poly.max(axis=0)
+    for x in np.linspace(low[0], high[0], 9):
+        for y in np.linspace(low[1], high[1], 9):
+            if cv.pointPolygonTest(poly, (float(x), float(y)), False) >= 0:
+                samples.append((x, y))
+    inverse = np.linalg.inv(h)
+    rms = []
+    for u, v in project(h, samples):
+        w = inverse[2] @ [u, v, 1]
+        x, y = project(inverse, [(u, v)])[0]
+        jacobian = (inverse[:2, :2] - np.outer([x, y], inverse[2, :2])) / w
+        rms.append(float(sigma_camera_px*np.linalg.norm(jacobian)))
+    if not np.isfinite(rms).all():
+        raise ValueError('无法估算当前映射的精度')
+    return dict(model='camera-centroid-jacobian-v1', sigma_camera_px=sigma_camera_px,
+                rms_min_px=min(rms), rms_max_px=max(rms), sample_count=len(samples),
+                raster_step_px=1, raster_rms_px=float(np.sqrt(1/6)))
 
 
 def synthetic(target=None, sample=False):

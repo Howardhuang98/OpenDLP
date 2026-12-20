@@ -52,7 +52,7 @@ class ExposureHistory:
         preview.thumbnail((320, 180))
         preview.save(thumb, format='PNG')
         # Explicit allowlist prevents accidental persistence of upload or network secrets.
-        config = {key: job[key] for key in ('seconds', 'frames', 'pwm', 'image_meta', 'calibration', 'record') if key in job}
+        config = {key: job[key] for key in ('seconds', 'frames', 'pwm', 'image_meta', 'calibration', 'record', 'matrix') if key in job}
         identity = uuid.uuid4().hex
         with self.lock:
             if self.active_id:

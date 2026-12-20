@@ -1,4 +1,4 @@
-"""Three separate acquisitions; camera pixels never enter the exposure renderer."""
+"""Bounded planar calibration; camera pixels never enter the exposure renderer."""
 import base64
 from datetime import datetime, timezone
 import io
@@ -12,6 +12,9 @@ from camera_session import validate
 from image_preview import CANVAS
 
 STAGES = ('codes', 'squares', 'crosses')
+REFINEMENT_STAGES = ('refine-fit', 'refine-check', 'final-check')
+MAX_REFINEMENTS = 4
+MAX_PROJECTIONS = 3 + 2*MAX_REFINEMENTS + 1
 
 
 def geometry():
@@ -65,6 +68,23 @@ class VisionAlignment:
                 or g.area(poly) < 80000 or any(not (0 <= x < 1280 and 0 <= y < 1024)
                                                for x, y in g.project(h, poly))):
             raise ValueError('有效区不正确')
+        if r.get('method') == 'iterative':
+            p, refinement = r.get('precision'), r.get('refinement')
+            if not isinstance(p, dict) or not isinstance(refinement, dict):
+                raise ValueError('缺少精修精度结果')
+            if (p.get('model') != 'camera-centroid-jacobian-v1'
+                    or not .01 <= p.get('sigma_camera_px', 0) <= 2
+                    or not 0 <= p.get('rms_min_px', -1) <= p.get('rms_max_px', -1) < 1e6
+                    or not 0 <= r.get('rms_px', -1) <= r['max_px']+1e-9
+                    or not 0 <= r.get('mean_px', -1) <= r['max_px']+1e-9
+                    or not 0 <= refinement.get('iteration', -1) <= MAX_REFINEMENTS
+                    or not 0 <= refinement.get('best_iteration', -1) <= refinement['iteration']
+                    or refinement.get('projections') != 4+2*refinement['iteration']-int(refinement.get('quality_stop', False))
+                    or refinement.get('stop_reason') not in ('连续两轮改善不足', '达到精修轮数上限',
+                        '相机采样尺寸达到下限', '小方块识别质量不足', '缩小后验证变差')
+                    or not isinstance(refinement.get('trace'), list)
+                    or len(refinement['trace']) != refinement['iteration']+1):
+                raise ValueError('精修精度结果不正确')
 
     def status(self):
         public = {k: v for k, v in (self.saved or {}).items() if k != 'device'}
@@ -104,21 +124,21 @@ class VisionAlignment:
                     raise ValueError('请先完成三轮验证')
                 self.check(draft['record'])
                 return self.commit(draft['record'])
-            if action not in (*STAGES, 'photo', 'manual-frame', 'manual-fit', 'scale'):
+            if action not in (*STAGES, *REFINEMENT_STAGES, 'photo', 'manual-frame', 'manual-fit', 'scale', 'recheck'):
                 raise ValueError('无效的视觉对位操作')
             if action == 'manual-fit' and (not self.draft or self.draft['owner'] != camera.owner or self.draft.get('next') != 'manual-fit'):
                 raise ValueError('请先拍摄手动标定图')
-            if action in ('codes', 'photo', 'manual-frame'):
+            if action in ('codes', 'photo', 'manual-frame', 'recheck'):
                 self.shot = None
             if action in ('codes', 'manual-frame'):
                 self.draft = None
             draft = self.draft
-            if action in STAGES[1:] and (not draft or draft['owner'] != camera.owner or draft['next'] != action):
+            if action in (*STAGES[1:], *REFINEMENT_STAGES) and (not draft or draft['owner'] != camera.owner or draft['next'] != action):
                 raise ValueError('请按顺序重新标定')
-            if action in STAGES[1:]:
+            if action in (*STAGES[1:], *REFINEMENT_STAGES):
                 # Consume each step once; a failed round cannot be replayed as another UV pulse.
                 self.draft = None
-            if action in ('photo', 'scale') and not self.saved:
+            if action in ('photo', 'scale', 'recheck') and not self.saved:
                 raise ValueError('请先保存视觉标定')
             camera.inflight = True
             camera.deadline = camera.clock()+15
@@ -135,7 +155,7 @@ class VisionAlignment:
                     raise RuntimeError('标定已取消或相机会话失效')
                 if action == 'photo':
                     self.shot = (result['photo'], peer, time.monotonic()+600)
-                elif action != 'scale':
+                elif action not in ('scale', 'recheck'):
                     self.draft = pending
                 return result
         finally:
@@ -146,6 +166,27 @@ class VisionAlignment:
         g = geometry()
         manual = data.get('manual', {'exposure_ms': 20, 'gain_db': 0})
         validate(dict(purpose='snapshot', manual=manual))
+        if action == 'recheck':
+            r = self.saved
+            target, points = g.targets('crosses', r['matrix'], r['region'])
+            if self.simulation:
+                frame, dark, device = g.synthetic(target), g.synthetic(), 'simulated'
+            else:
+                if data.get('confirm_uv') is not True:
+                    raise ValueError('请确认白纸已放好并允许一次复核投影')
+                seconds = number(data.get('seconds'), .1, 3, '复核时间（秒）')
+                pwm = number(data.get('pwm'), 1, 1023, 'PWM')
+                if type(pwm) is not int:
+                    raise ValueError('PWM 必须是整数')
+                frame, device, dark = self.acquire(target, manual, ('recheck', seconds, pwm, r['device']), owned)
+            if device != r['device']:
+                raise ValueError('相机与标定时不一致，请重新标定')
+            _, errors = g.measure(g.difference(frame, dark), g.np.asarray(r['matrix']), points, True)
+            maximum = float(errors.max())
+            return dict(calibration_id=r['id'], checked_at=datetime.now(timezone.utc).isoformat(),
+                        passed=math.isfinite(maximum) and maximum <= r['tolerance'], max_px=maximum,
+                        mean_px=float(errors.mean()), tolerance=r['tolerance'], count=len(points),
+                        points=points, errors_px=errors.tolist(), jpeg=preview(frame)), None
         if action == 'manual-fit':
             r = dict(draft['record'])
             fit_points = g.point_pairs(data.get('fit_points'))
@@ -198,10 +239,26 @@ class VisionAlignment:
                 schema=1, simulation=self.simulation, sensor=list(g.SENSOR), canvas=list(CANVAS),
                 id=secrets.token_hex(12), plane=plane.strip(),
                 tolerance=number(data.get('tolerance'), .01, 10, '最大误差（px）')))
+            if action == 'codes' and data.get('refine') is True:
+                draft['optimization'] = dict(iteration=0, stale=0, trace=[], projections=0,
+                    sigma_camera_px=number(data.get('sigma_camera_px', .1), .01, 2, '相机定位噪声假设（px）'))
         else:
             draft = dict(draft, record=dict(draft['record']))
         r = draft['record']
-        target, points = g.targets('codes' if action == 'manual-frame' else action, draft.get('h'), draft.get('points'))
+        opt = draft.get('optimization')
+        if action in REFINEMENT_STAGES:
+            if not opt or opt['projections'] >= MAX_PROJECTIONS:
+                raise ValueError('精修次数已用完，请重新开始标定')
+            if action == 'refine-fit':
+                if opt['iteration'] >= MAX_REFINEMENTS:
+                    raise ValueError('已达到精修轮数上限')
+                opt['iteration'] += 1
+                target, points = g.refinement_targets(opt['fit_region'], opt['checks'], opt['iteration'], opt['square_px'])
+            else:
+                points = opt['checks']
+                target = g.cross_targets(points)
+        else:
+            target, points = g.targets('codes' if action == 'manual-frame' else action, draft.get('h'), draft.get('points'))
         if action == 'manual-frame':
             for index, (x, y) in enumerate(points):
                 label = Image.new('L', (24, 12), 255)
@@ -211,7 +268,7 @@ class VisionAlignment:
             frame, device, dark = g.synthetic(target), 'simulated', g.synthetic()
         else:
             if data.get('confirm_uv') is not True:
-                raise ValueError('请确认三轮自动标定投影')
+                raise ValueError('请确认自动标定投影')
             seconds = number(data.get('seconds'), .1, 3, '单轮时间（秒）')
             pwm = number(data.get('pwm'), 1, 1023, 'PWM')
             if type(pwm) is not int:
@@ -221,6 +278,8 @@ class VisionAlignment:
             elif draft['light'] != (seconds, pwm) or draft['manual'] != manual:
                 raise ValueError('标定参数已改变，请重新确认后开始')
             frame, device, dark = self.acquire(target, draft['manual'], (action, seconds, pwm, r.get('device')), owned)
+        if opt is not None:
+            opt['projections'] += 1
         if not device or r.get('device', device) != device:
             raise ValueError('相机身份改变，请重新标定')
         if action == 'manual-frame':
@@ -230,17 +289,30 @@ class VisionAlignment:
             return dict(jpeg=preview(frame), targets=[(x-.5, y-.5) for x, y in g.TAGS], sensor=list(g.SENSOR)), dict(draft, next='manual-fit')
         diff = g.difference(frame, dark)
         result = dict(stage=action, jpeg=preview(frame))
+        if action in REFINEMENT_STAGES:
+            return self.refine(action, diff, points, draft, result)
         if action == 'codes':
             r['device'] = device
             draft['h'], r[action] = g.coarse(diff)
         else:
-            draft['h'], errors = g.measure(diff, draft['h'], points, action == 'crosses')
+            draft['h'], errors, observed = g.measure(diff, draft['h'], points, action == 'crosses', observations=True)
             r[action] = len(points)
             result['max_px'] = float(errors.max())
             if action == 'squares':
                 draft['points'] = points
                 r['fit_px'] = result['max_px']
+                if opt is not None:
+                    opt.update(train=list(points), observed=observed.tolist(), fit_region=g.hull(points).tolist())
             else:
+                if opt is not None:
+                    stats = g.validation_stats(draft['h'], points, observed)
+                    opt.update(best=draft['h'], reference=draft['h'].copy(), checks=points,
+                               region=g.hull(points).tolist(), best_iteration=0, best_count=len(opt['train']),
+                               square_px=100, best_square_px=100)
+                    opt['trace'].append(dict(iteration=0, accepted=True, fit_count=len(opt['train']), square_px=100, **stats))
+                    self.queue_refinement(draft, shrink=True)
+                    return dict(result, count=len(points), next=draft['next'],
+                                progress=self.refinement_progress(opt), **{k:v for k,v in stats.items() if k != 'max_px'}), draft
                 if not math.isfinite(result['max_px']) or result['max_px'] > r['tolerance']:
                     raise ValueError(f"验证最大误差 {result['max_px']:.3f} px 超出 {r['tolerance']} px，请重新标定")
                 r.update(matrix=draft['h'].tolist(), region=g.hull(points).tolist(),
@@ -251,7 +323,99 @@ class VisionAlignment:
                 result['coverage'] = r['coverage']
                 result['record'] = {k:v for k,v in r.items() if k != 'device'}
         draft['next'] = (*STAGES, 'save')[STAGES.index(action)+1]
-        return dict(result, count=r[action]), draft
+        return dict(result, count=r[action], next=draft['next'],
+                    **({'progress': self.refinement_progress(opt)} if opt is not None else {})), draft
+
+    @staticmethod
+    def refinement_progress(opt):
+        return dict(iteration=opt['iteration'], max_iterations=MAX_REFINEMENTS,
+                    projections=opt['projections'], max_projections=MAX_PROJECTIONS,
+                    best_iteration=opt.get('best_iteration', 0), trace=opt['trace'],
+                    stop_reason=opt.get('stop_reason', ''), adaptive=True,
+                    square_px=opt.get('square_px', 100), best_square_px=opt.get('best_square_px', 100),
+                    camera_min_px=opt.get('camera_min_px'), limit_detail=opt.get('limit_detail', ''),
+                    quality_stop=opt.get('quality_stop', False))
+
+    @staticmethod
+    def queue_refinement(draft, shrink):
+        g = geometry()
+        opt = draft['optimization']
+        index = g.TARGET_SIZES.index(opt['square_px'])
+        size = g.TARGET_SIZES[min(index+int(shrink), len(g.TARGET_SIZES)-1)]
+        _, points = g.refinement_targets(opt['fit_region'], opt['checks'], opt['iteration']+1, size)
+        span = g.camera_target_span(opt['best'], points, size)
+        if span < g.MIN_TARGET_CAMERA_PX:
+            opt['stop_reason'] = '相机采样尺寸达到下限'
+            opt['limit_detail'] = f'{size} px 方块预计最短成像 {span:.1f} 相机 px，小于 {g.MIN_TARGET_CAMERA_PX:g} px'
+            draft['next'] = 'final-check'
+        else:
+            opt.update(square_px=size, camera_min_px=span)
+            draft['next'] = 'refine-fit'
+
+    def refine(self, action, diff, points, draft, result):
+        g = geometry()
+        opt, r = draft['optimization'], draft['record']
+        if action == 'refine-fit':
+            quality = {}
+            try:
+                _, _, observed = g.measure(diff, opt['best'], points, observations=True,
+                                            square_size=opt['square_px'], quality=quality)
+            except g.TargetQualityError as exc:
+                opt.update(stop_reason='小方块识别质量不足', limit_detail=str(exc), quality_stop=True)
+                opt['trace'].append(dict(iteration=opt['iteration'], accepted=False, status='unresolved',
+                    square_px=opt['square_px'], camera_min_px=opt['camera_min_px'], quality=quality,
+                    fit_count=len(opt['train']), rms_px=None, max_px=None, reason=str(exc)))
+                draft['next'] = 'final-check'
+                return dict(result, count=0, next=draft['next'], progress=self.refinement_progress(opt)), draft
+            opt['quality'] = quality
+            opt['train'].extend(points)
+            opt['observed'].extend(observed.tolist())
+            opt['candidate'] = g.fit(opt['train'], opt['observed'])
+            draft['next'] = 'refine-check'
+        else:
+            # Identical frozen check targets and rectification reference for fair comparisons.
+            # None of these camera coordinates enter the training observations.
+            _, _, observed = g.measure(diff, opt['reference'], points, True, observations=True)
+            best = g.validation_stats(opt['best'], points, observed)
+            if action == 'refine-check':
+                candidate = g.validation_stats(opt['candidate'], points, observed)
+                improvement = best['rms_px'] - candidate['rms_px']
+                accepted = improvement > 0 and candidate['max_px'] <= best['max_px']
+                significant = accepted and improvement >= max(.005, .02*best['rms_px'])
+                opt['stale'] = 0 if significant else opt['stale']+1
+                if accepted:
+                    opt['best'] = opt['candidate']
+                    opt['best_iteration'], opt['best_count'] = opt['iteration'], len(opt['train'])
+                    opt['best_square_px'] = opt['square_px']
+                opt['trace'].append(dict(iteration=opt['iteration'], accepted=accepted,
+                    significant=significant, fit_count=len(opt['train']), reference_rms_px=best['rms_px'],
+                    reference_max_px=best['max_px'], square_px=opt['square_px'],
+                    camera_min_px=opt['camera_min_px'], quality=opt['quality'], **candidate))
+                if candidate['rms_px'] > best['rms_px']+1e-6 or candidate['max_px'] > best['max_px']+1e-6:
+                    opt['stop_reason'] = '缩小后验证变差'
+                elif opt['stale'] >= 2:
+                    opt['stop_reason'] = '连续两轮改善不足'
+                elif opt['iteration'] >= MAX_REFINEMENTS:
+                    opt['stop_reason'] = '达到精修轮数上限'
+                if opt.get('stop_reason'):
+                    draft['next'] = 'final-check'
+                else:
+                    self.queue_refinement(draft, shrink=significant)
+            else:
+                # Fresh acquisition after model selection; it cannot select or refit the model.
+                if best['max_px'] > r['tolerance']:
+                    raise ValueError(f"最终验证最大误差 {best['max_px']:.3f} px 超出 {r['tolerance']} px，原标定未修改")
+                h = opt['best']
+                r.update(matrix=h.tolist(), region=opt['region'], footprint=g.overlap(h).tolist(),
+                         coverage=round(g.area(opt['region'])*100/math.prod(CANVAS), 1),
+                         created=datetime.now(timezone.utc).isoformat(), **best,
+                         method='iterative', precision=g.precision_estimate(h, opt['region'], opt['sigma_camera_px']),
+                         refinement=dict(self.refinement_progress(opt), fit_count=opt['best_count'],
+                                         check_count=len(points), absolute_gain_px=.005, relative_gain=.02))
+                self.check(r)
+                draft['next'] = 'save'
+                result.update(record={k:v for k,v in r.items() if k != 'device'}, coverage=r['coverage'], **best)
+        return dict(result, count=len(points), next=draft['next'], progress=self.refinement_progress(opt)), draft
 
     def annotate(self, payload, image, meta, peer=None):
         if 'vision_photo' in payload:
