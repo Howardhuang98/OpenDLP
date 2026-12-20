@@ -9,6 +9,7 @@ from wifi_config import wifi_config
 from network_preferences import NetworkPreferences
 from calibration_workflow import validate_manual_record, evaluate_manual
 
+MAX_EXPOSURE_SECONDS = 600
 DEFAULTS = dict(seconds=10, pwm=100, auto_preview=True, show_grid=False, poll_ms=1000,
                 record_before=5, record_after=5)
 
@@ -53,7 +54,7 @@ def defaults(data):
         data = {'record_before': 5, 'record_after': 5, **data}
     if not isinstance(data, dict) or set(data) != set(DEFAULTS):
         raise ValueError('默认参数字段不完整或包含未知设置')
-    result = dict(seconds=bounded(data, 'seconds', 0.1, 120),
+    result = dict(seconds=bounded(data, 'seconds', 0.1, MAX_EXPOSURE_SECONDS),
                   pwm=bounded(data, 'pwm', 0, 1023, True),
                   poll_ms=bounded(data, 'poll_ms', 1000, 5000, True))
     for key in ('auto_preview', 'show_grid'):

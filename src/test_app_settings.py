@@ -47,11 +47,11 @@ class SettingsTests(unittest.TestCase):
 
     def test_defaults_validation_and_conflict(self):
         s = Settings()
-        value = dict(DEFAULTS, seconds=20, pwm=50, poll_ms=2000)
+        value = dict(DEFAULTS, seconds=600, pwm=50, poll_ms=2000)
         s.update(dict(revision=0, section='defaults', value=value))
         with self.assertRaises(RuntimeError):
             s.update(dict(revision=0, section='defaults', value=value))
-        for bad in (dict(value, pwm=1024), dict(value, seconds=121), dict(value, poll_ms=10),
+        for bad in (dict(value, pwm=1024), dict(value, seconds=600.1), dict(value, poll_ms=10),
                     dict(value, auto_preview='yes'), dict(value, password='secret')):
             with self.assertRaises(ValueError):
                 s.update(dict(revision=1, section='defaults', value=bad))

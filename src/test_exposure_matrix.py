@@ -6,7 +6,7 @@ from unittest.mock import Mock
 
 from PIL import Image, ImageChops
 from exposure_history import ExposureHistory
-from exposure_matrix import plan, preview_plan, confirmed_plan, cell_image, MatrixJob
+from exposure_matrix import plan, preview_plan, confirmed_plan, cell_image, MatrixJob, layout, SHAPES
 from exposure_recording import SimulatedProjection
 
 
@@ -24,8 +24,9 @@ class MatrixTests(unittest.TestCase):
     def test_disjoint_exact_pixels_and_frame_rounded_times(self):
         p = plan(self.spec(first=.11, step=.07))
         union = Image.new('L', (2560, 1440))
+        labels = layout(p['parameters'], p['cells'])[0]
         for c in p['cells']:
-            image = cell_image(c)
+            image = cell_image(c, labels)
             self.assertIsNone(ImageChops.multiply(union, image).getbbox())
             union = ImageChops.lighter(union, image)
             self.assertEqual(image.histogram()[255], 160*160)
@@ -34,6 +35,70 @@ class MatrixTests(unittest.TestCase):
         shown = Image.open(io.BytesIO(base64.b64decode(preview['png'])))
         self.assertIsNone(ImageChops.difference(union, shown).getbbox())
         self.assertEqual(p['total_seconds'], sum(c['frames'] for c in p['cells'])/60)
+
+    def test_rotated_targets_remain_disjoint_and_match_preview(self):
+        hashes = set()
+        for shape in SHAPES:
+            shown = preview_plan(self.spec(shape=shape,line_x=2,line_y=3,gap_y=17,
+                                           rotation=31,flip_x=True,x=43,y=-25))
+            p = shown['plan']
+            labels = layout(p['parameters'],p['cells'])[0]
+            union = Image.new('L', labels.size)
+            for c in p['cells']:
+                image = cell_image(c, labels)
+                self.assertTrue(image.getbbox())
+                self.assertIsNone(ImageChops.multiply(union, image).getbbox())
+                union = ImageChops.lighter(union,image)
+            self.assertIsNone(ImageChops.difference(union, Image.open(io.BytesIO(
+                base64.b64decode(shown['png'])))).getbbox())
+            hashes.add(shown['meta']['sha256'])
+        self.assertEqual(len(hashes),len(SHAPES))
+        self.assertEqual(preview_plan(self.spec(shape='dots'))['meta']['lit_pixels'], 6*80*80)
+
+    def test_dual_custom_and_power_are_per_cell(self):
+        cells = plan(self.spec(mode='dual',pwm_step=100))['cells']
+        self.assertEqual([c['pwm'] for c in cells], [100]*3+[200]*3)
+        self.assertEqual([c['frames'] for c in cells], [6,12,18]*2)
+        cells = plan(self.spec(mode='power',pwm_step=10))['cells']
+        self.assertEqual([c['pwm'] for c in cells], list(range(100,160,10)))
+        self.assertEqual([c['frames'] for c in cells], [6]*6)
+        custom = [dict(seconds=.3,pwm=333),dict(seconds=.1,pwm=23)]
+        launch=Mock(side_effect=lambda *_: SimulatedProjection(0,0,0))
+        job,_ = self.run_job(launch, mode='custom',rows=1,columns=2,custom=custom)
+        self.assertEqual(job.wait(5),0)
+        self.assertEqual([(c.args[1]['frames'],c.args[1]['pwm']) for c in launch.call_args_list],[(18,333),(6,23)])
+        for bad in [dict(mode='custom',custom=[]),dict(mode='dual',pwm_step=1000),
+                    dict(shape='resolution',line_x=12),dict(mode='custom',custom=[custom[0]]*5+[dict(seconds=.1,pwm=0)])]:
+            with self.assertRaises(ValueError):
+                plan(self.spec(**bad))
+
+    def test_photo_peer_expiry_and_pitch_bound_to_confirmation(self):
+        from vision_alignment import VisionAlignment
+        v=VisionAlignment()
+        v.saved=dict(region=[[0,0],[10,0],[10,10]],id='saved',max_px=.1)
+        v.shot=('shot','owner',float('inf'))
+        data=dict(self.spec(),vision_photo='shot')
+        cal=dict(sx=.04,sy=.05)
+        shown=preview_plan(data,v,'owner',cal)
+        self.assertIn('vision_warning',shown['meta'])
+        data.update(confirm=True,expected_plan_hash=shown['plan']['hash'])
+        self.assertEqual(confirmed_plan(data,v,'owner',cal)['vision']['id'],'saved')
+        for peer,pitch in [('wrong',cal),('owner',None)]:
+            with self.assertRaises(ValueError):
+                confirmed_plan(data,v,peer,pitch)
+        v.shot=None
+        with self.assertRaises(ValueError):
+            confirmed_plan(data,v,'owner',cal)
+
+    def test_ten_minute_limit_for_single_cell_and_frame_rounded_batch(self):
+        single = dict(rows=1, columns=1, mode='custom')
+        cell = plan(self.spec(**single, custom=[dict(seconds=600,pwm=100)]))
+        self.assertEqual(cell['cells'][0]['frames'], 36000)
+        with self.assertRaises(ValueError):
+            plan(self.spec(**single, custom=[dict(seconds=600.001,pwm=100)]))
+        self.assertEqual(plan(self.spec(mode='dual', first=100, step=0))['total_seconds'], 600)
+        with self.assertRaisesRegex(ValueError, '累计曝光不得超过 600 秒'):
+            plan(self.spec(rows=1, columns=2, first=300, step=1/60))
 
     def test_bad_inputs_bounds_budget_and_explicit_confirmation(self):
         for changes in ({'rows':5}, {'rows':True}, {'width':1}, {'gap':0}, {'first':float('nan')},

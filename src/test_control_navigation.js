@@ -92,6 +92,8 @@ function drawingSetup() {
         Object.assign(el(id), {value, min, max});
     }
     context.numeric = id => Number(el(id).value);
+    context.matrixCalibrated = false;
+    vm.runInContext(script.slice(script.indexOf('function nudgePixels('),script.indexOf('function matrixGeometry(')), context);
     context.invalidations = 0;
     context.invalidate = () => {context.invalidations++; el('covered').checked = false;};
     vm.runInContext(script.slice(script.indexOf('function drawingAction('), script.indexOf('for(const button of drawingButtons){', script.indexOf('function drawingAction('))), context);

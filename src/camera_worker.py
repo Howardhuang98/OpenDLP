@@ -14,6 +14,20 @@ MODEL = 'MV-CU013-A0UC'
 SIZE = (1280, 1024)
 
 
+def worker_peak_kib():
+    # Linux ru_maxrss can include the launcher before exec (OpenCV-loaded web
+    # service). VmHWM belongs to this worker's current address space.
+    with open('/proc/self/status', encoding='ascii') as status:
+        for line in status:
+            if line.startswith('VmHWM:'):
+                fields = line.split()
+                if (len(fields) == 3 and fields[2] == 'kB' and fields[1].isdigit()
+                        and int(fields[1]) > 0):
+                    return int(fields[1])
+                break
+    raise ValueError('无法确认相机进程内存峰值，已停止采集')
+
+
 @contextmanager
 def manual_controls(cam, manual):
     """Use volatile GenICam nodes only. Restore even after a partial write or timeout."""
@@ -163,7 +177,7 @@ def main():
         result.update(camera_settings=camera.applied,
                       capture_ms=round(1000*(received-tick), 1),
                       cpu_ms=round(1000*(time.process_time()-cpu), 1),
-                      peak_kib=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)
+                      peak_kib=worker_peak_kib())
         print(json.dumps(result), flush=True)
         if raw:
             sys.stdout.buffer.write(pixels)
@@ -175,6 +189,9 @@ def main():
 if __name__ == '__main__':
     try:
         main()
+    except BrokenPipeError:
+        # The controller rejected or cancelled a frame and closed its reader.
+        sys.exit(1)
     except Exception as exc:
         print(json.dumps(dict(error=str(exc) if isinstance(exc, ValueError) else
                               '相机采集失败，请检查 Aravis、USB 和设备占用（%s）' % type(exc).__name__)), flush=True)

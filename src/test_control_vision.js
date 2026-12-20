@@ -49,6 +49,7 @@ async function setup({agree=true,fail='',during=null,simulation=false,saved=null
             if(data.action===fail)throw Error('采集失败');
             if(during)await during(data.action,v);
             const result={status:{enabled:true,saved},open:{session:'test'},
+                meter:{next:'codes',jpeg:'meter',camera_settings:{exposure_ms:85,gain_db:2}},
                 save:{enabled:true,saved:refine?optimized:savedRecord},'manual-frame':{jpeg:'image',targets:[]},
                 'manual-fit':{record:savedRecord},recheck:{passed:true,max_px:.3,mean_px:.1,tolerance:1,count:13,jpeg:'image'}};
             let next;
@@ -195,6 +196,34 @@ test('stopping during a simulated frame releases the camera without waiting for 
     assert.deepEqual(actions(),['status','open','codes','close']);
     assert.equal(v('editor').hidden,true);
     assert.equal(v('sample').hidden,true);
+});
+
+test('auto meter is the first projection and included in one bounded confirmation',async()=>{
+    assert.match(html,/id="vision-meter" type="checkbox" checked/);
+    for(const refine of [false,true]){
+        const {v,el,calls,prompts,actions}=await setup({refine});
+        v('meter').checked=true;
+        el('cam-manual').checked=true;
+        v('again').onclick();
+        assert.match(v('budget').textContent,refine?/13 次/:/4 次/);
+        await v('begin').onclick();
+        assert.equal(prompts.length,1);
+        assert.match(prompts[0],refine?/最多 13 次.*最多 13 秒.*测光 1 次/:/4 次.*最多 4 秒.*测光 1 次/);
+        assert.deepEqual(actions().slice(2,6),['meter','codes','squares','crosses']);
+        assert.equal(actions().filter(x=>x==='meter').length,1);
+        assert.match(v('counts').textContent,/12 个编码.*12 个方块.*12 个十字/);
+        for(const r of calls.slice(2))assert.ok(r.auto_meter&&r.confirm_uv&&r.pwm===50&&r.seconds===1&&!r.manual);
+    }
+});
+
+test('a failed or cancelled meter does not begin geometric calibration',async()=>{
+    for(const opts of [{fail:'meter'},{during:async(action,v)=>{if(action==='meter')await v('cancel').onclick();}}]){
+        const {v,actions}=await setup(opts);
+        v('meter').checked=true;
+        v('again').onclick();await v('begin').onclick();
+        assert.deepEqual(actions(),['status','open','meter',opts.fail?'close':'/api/stop']);
+        assert.equal(v('save').hidden,true);
+    }
 });
 
 test('paper first, one UV consent for three sequential rounds, separate save',async()=>{

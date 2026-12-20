@@ -49,8 +49,9 @@ flowchart TD
 | `src/image_preview.py` | 解码、灰度、几何变换、最终画布 |
 | `src/calibration_workflow.py` | 标定几何、比例与复核 |
 | `src/app_settings.py` | 设置校验和持久化 |
-| `src/vision_alignment.py`、`vision_geometry.py` | 三轮标定、独立验证、映射保存、照片校正与尺寸测量 |
+| `src/vision_alignment.py`、`vision_geometry.py` | 自动测光、径向校正、迭代精修、独立验证、工件对位与尺寸测量 |
 | `src/camera_process.py`、`camera_worker.py` | 相机子进程与 Aravis 采集 |
+| `src/exposure_matrix.py` | 布局与逐格参数校验、格号图、顺序曝光和归档 |
 | `src/exposure_recording.py` | 前后录像、曝光时序、取消与 MP4 编码 |
 | `src/exposure_history.py` | 图案、配置、结果与录像数据库 |
 | `src/network_settings.py`、`network_preferences.py`、`wifi_provision.py` | 网络查询、偏好与凭据提交 |

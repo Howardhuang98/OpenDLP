@@ -21,6 +21,15 @@ from exposure_recording import SimulatedProjection, FrameRecorder
 
 
 class DiagnosticTests(unittest.TestCase):
+    def test_single_exposure_limit_with_fake_worker(self):
+        with self.assertRaises(urllib.error.HTTPError) as error:
+            self.request('/api/start', {'seconds': 600.1})
+        self.assertEqual(error.exception.code, 400)
+        self.popen.assert_not_called()
+        result = self.request('/api/start', {'seconds': 600})
+        self.assertEqual(result['seconds'], 600)
+        self.assertEqual(json.loads((self.web.DATA/'job.json').read_text())['frames'], 36000)
+
     def test_matrix_hardware_endpoint_reserves_group_and_archives_each_cell(self):
         from test_exposure_matrix import options
         payload = options()

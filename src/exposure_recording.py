@@ -8,6 +8,9 @@ from pathlib import Path
 
 from camera_session import validate
 
+MAX_VIDEO_FRAMES = 600
+EXPOSURE_MARGIN = 65  # Includes setup, shutdown and post-roll.
+
 
 def recording_options(payload, defaults):
     if 'record' not in payload:
@@ -31,8 +34,10 @@ class FrameRecorder:
     Real arrival timestamps are preserved in the MP4, including slow captures.
     Encoding happens after UV is off, on one CPU thread.
     """
-    def __init__(self, camera, folder, manual):
+    def __init__(self, camera, folder, manual, window_seconds):
         self.camera, self.folder, self.manual = camera, Path(folder), manual
+        # Fit the entire job in the existing disk budget, reserving the first frame.
+        self.interval = max(.5, window_seconds / (MAX_VIDEO_FRAMES - 1))
         self.ready, self.stop_event = threading.Event(), threading.Event()
         self.frames, self.error = [], ''
         self.started = self.ended = None
@@ -44,7 +49,7 @@ class FrameRecorder:
     def run(self):
         try:
             while not self.stop_event.is_set():
-                if len(self.frames) >= 600:
+                if len(self.frames) >= MAX_VIDEO_FRAMES:
                     raise RuntimeError('录像超时')
                 tick = time.monotonic()
                 report = self.camera.capture(dict(purpose='recording', manual=self.manual),
@@ -58,7 +63,7 @@ class FrameRecorder:
                 if self.started is None:
                     self.started = received
                     self.ready.set()
-                delay = max(tick + .5, getattr(self.camera, 'next_frame', 0)) - time.monotonic()
+                delay = max(tick + self.interval, getattr(self.camera, 'next_frame', 0)) - time.monotonic()
                 self.stop_event.wait(max(0, delay))
         except Exception as exc:
             self.error = f'录像采集失败：{exc}'
@@ -134,7 +139,8 @@ class RecordedJob:
         recorder = None
         try:
             with tempfile.TemporaryDirectory(prefix='opendlp-video-') as folder:
-                recorder = FrameRecorder(self.camera, folder, self.options['manual'])
+                window = 10 + self.options['before'] + self.seconds + EXPOSURE_MARGIN
+                recorder = FrameRecorder(self.camera, folder, self.options['manual'], window)
                 try:
                     recorder.start()
                     deadline = time.monotonic()+10
@@ -155,7 +161,7 @@ class RecordedJob:
                             if recorder.error:
                                 raise RuntimeError(recorder.error)
                             self.child = self.launch()
-                    deadline = time.monotonic()+self.seconds+65
+                    deadline = time.monotonic()+self.seconds+EXPOSURE_MARGIN
                     post_end = None
                     while self.child and not self.cancel.is_set():
                         if recorder.error:
@@ -239,7 +245,7 @@ class SimulatedProjection:
     kill = terminate
 
     def wait(self, timeout=None):
-        deadline = time.monotonic()+(timeout if timeout is not None else 300)
+        deadline = time.monotonic()+timeout if timeout is not None else float('inf')
         while self.poll() is None:
             if time.monotonic() > deadline:
                 raise subprocess.TimeoutExpired('simulated projection', timeout)

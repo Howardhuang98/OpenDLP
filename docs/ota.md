@@ -6,6 +6,10 @@
 - 首次安装、更新 `main` 源码、更新源或系统组件不匹配时，使用 [SSH 部署](../deploy/README.md)。
 - 相机和录像需要单独[安装依赖](../deploy/README.md#相机与录像)。模拟模式只演示更新流程。
 
+## 升级到 v0.5
+
+从 v0.4 升级时，先确认设备空闲并备份数据。若已启用 OTA 且系统组件匹配，可在网页更新。成功后刷新页面，核对版本、尺寸标定和历史。视觉对位需要支持 ChArUco 的 OpenCV，按[相机与录像](../deploy/README.md#相机与录像)核对依赖。旧视觉映射缺少径向校正参数时，在相同工作高度重新做[白纸标定](camera.md#视觉对位)。已有毫米比例可独立保留，光路变化后需重新测量。
+
 ## 首次部署与启用
 
 通过 SSH 安装时，`wise_deploy.py` 会在 `~/dlp-test/ota-system.json` 记录服务／热点组件的基线。仅复制网页、直接拉取源码或手工建立基线不等于完成部署。
@@ -52,14 +56,14 @@ OTA 和 SSH 部署共用维护锁。更新期间不要手动运行硬件程序�
 先人工更新 `VERSION`、CHANGELOG，完成测试并审阅待发布内容。附件由当前工作区生成，必须确保对应源码提交与标签一致。不要把未审核的本地文件发布出去。
 
 ```powershell
-# 后续版本示例：VERSION 已人工更新为 v0.5，目录必须尚不存在。
-python deploy/prepare_release.py --output-dir .temp/ota-v0.5
+# 示例使用下一版本，先更新 VERSION 并选择新目录。
+python deploy/prepare_release.py --output-dir .temp/ota-v0.6
 ```
 
 生成 `wise-dlp-update.zip` 和 `wise-dlp-update.zip.sha256`，同一个 Release 必须同时上传两者。工具只在本地打包，**不会**提交／推送／发布。发布前核对包内 VERSION、源码提交、清单和测试；准备好标签并推送正确源码后，可由维护者明确授权执行，例如：
 
 ```powershell
-gh release create v0.5 .temp/ota-v0.5/wise-dlp-update.zip .temp/ota-v0.5/wise-dlp-update.zip.sha256 --repo Howardhuang98/OpenDLP --verify-tag --title "OpenDLP v0.5" --notes "已审核的版本说明"
+gh release create v0.6 .temp/ota-v0.6/wise-dlp-update.zip .temp/ota-v0.6/wise-dlp-update.zip.sha256 --repo Howardhuang98/OpenDLP --verify-tag --title "OpenDLP v0.6" --notes "已审核的版本说明"
 ```
 
 每个版本的标签、源码和附件应一致。已发布版本如需修改，递增版本号后重新构建。

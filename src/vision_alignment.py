@@ -37,10 +37,42 @@ def preview(image):
     return base64.b64encode(out.getvalue()).decode('ascii')
 
 
+def meter_camera(frame, dark, seconds):
+    """Estimate a single fixed setting from a 20 ms, 0 dB board exposure."""
+    if frame.size != (1280, 1024) or dark.size != frame.size:
+        raise ValueError('测光帧尺寸不匹配')
+    # Average Bayer cells in small tiles. Ignore isolated bright pixels and
+    # use the board response above ambient, not the mean of the black squares.
+    light, background = frame.reduce(4), dark.reduce(4)
+    def percentile(image, fraction):
+        remaining = image.width*image.height*fraction
+        for level, count in enumerate(image.histogram()):
+            remaining -= count
+            if remaining <= 0:
+                return level
+    signal = percentile(ImageChops.subtract(light, background), .95)
+    highlight = percentile(light, .999)
+    if signal < 3:
+        raise ValueError('未测到有效棋盘亮度，请检查投影、白纸和相机视野')
+    # Prefer exposure over gain. Keep headroom for transfer during PRINT_ACTIVE.
+    factor = min(170/signal, 220/highlight)
+    if highlight >= 250:
+        factor = min(factor, .25)  # Clipped samples give only a lower bound.
+    elif signal*factor < 45:
+        raise ValueError('环境光过强，棋盘对比度不足，请遮光后重试')
+    effective = 20*factor
+    exposure = min(effective, 200, seconds*350)
+    gain = min(16, 20*math.log10(effective/exposure))
+    if signal*exposure/20*10**(gain/20) < 40 and highlight < 250:
+        raise ValueError('棋盘过暗，当前投影窗口内无法取得足够对比度')
+    return dict(exposure_ms=round(exposure, 2), gain_db=round(gain, 2))
+
+
 class VisionAlignment:
     def __init__(self, path=None, *, simulation=False, acquire=None):
         self.path, self.simulation, self.acquire = path, simulation, acquire
         self.saved = self.draft = self.shot = None
+        self.meter_owner = None
         self.warning = ''
         if path and path.exists():
             try:
@@ -52,6 +84,8 @@ class VisionAlignment:
 
     def check(self, r):
         g = geometry()
+        if 'metered_camera' in r:
+            validate(dict(purpose='snapshot', manual=r['metered_camera']))
         h = g.np.asarray(r['matrix'], float)
         k = g.coefficient(r)
         if (r['simulation'] is not self.simulation or not r['device']
@@ -82,7 +116,8 @@ class VisionAlignment:
                     or not 0 <= r.get('mean_px', -1) <= r['max_px']+1e-9
                     or not 0 <= refinement.get('iteration', -1) <= MAX_REFINEMENTS
                     or not 0 <= refinement.get('best_iteration', -1) <= refinement['iteration']
-                    or refinement.get('projections') != 4+2*refinement['iteration']-int(refinement.get('quality_stop', False))
+                    or refinement.get('projections') != (4 + 2*refinement['iteration']
+                        - int(refinement.get('quality_stop', False)) + int('metered_camera' in r))
                     or refinement.get('stop_reason') not in ('连续两轮改善不足', '达到精修轮数上限',
                         '相机采样尺寸达到下限', '小方块识别质量不足', '缩小后验证变差')
                     or not isinstance(refinement.get('trace'), list)
@@ -127,18 +162,25 @@ class VisionAlignment:
                     raise ValueError('请先完成三轮验证')
                 self.check(draft['record'])
                 return self.commit(draft['record'])
-            if action not in (*STAGES, *REFINEMENT_STAGES, 'photo', 'manual-frame', 'manual-fit', 'scale', 'recheck'):
+            if action not in ('meter', *STAGES, *REFINEMENT_STAGES, 'photo', 'manual-frame', 'manual-fit', 'scale', 'recheck'):
                 raise ValueError('无效的视觉对位操作')
             if action == 'manual-fit' and (not self.draft or self.draft['owner'] != camera.owner or self.draft.get('next') != 'manual-fit'):
                 raise ValueError('请先拍摄手动标定图')
-            if action in ('codes', 'photo', 'manual-frame', 'recheck'):
+            if action == 'meter':
+                if self.meter_owner == camera.owner:
+                    raise ValueError('本次测光已使用，请重新开始标定')
+                self.meter_owner = camera.owner
+            if action == 'codes' and self.meter_owner == camera.owner and data.get('auto_meter') is not True:
+                raise ValueError('测光后标定参数已改变，请重新开始')
+            if action in ('meter', 'codes', 'photo', 'manual-frame', 'recheck'):
                 self.shot = None
-            if action in ('codes', 'manual-frame'):
+            after_meter = action == 'codes' and data.get('auto_meter') is True
+            if action in ('meter', 'codes', 'manual-frame') and not after_meter:
                 self.draft = None
             draft = self.draft
-            if action in (*STAGES[1:], *REFINEMENT_STAGES) and (not draft or draft['owner'] != camera.owner or draft['next'] != action):
-                raise ValueError('请按顺序重新标定')
-            if action in (*STAGES[1:], *REFINEMENT_STAGES):
+            if after_meter or action in (*STAGES[1:], *REFINEMENT_STAGES):
+                if not draft or draft['owner'] != camera.owner or draft['next'] != action:
+                    raise ValueError('请按顺序重新标定')
                 # Consume each step once; a failed round cannot be replayed as another UV pulse.
                 self.draft = None
             if action in ('photo', 'scale', 'recheck') and not self.saved:
@@ -238,7 +280,10 @@ class VisionAlignment:
             frame = g.undistort(frame, g.coefficient(r))
             return dict(self.status(), jpeg=preview(g.rectify(frame, r['matrix'])),
                         photo=secrets.token_urlsafe(24)), None
-        if action in ('codes', 'manual-frame'):
+        first = action in ('meter', 'manual-frame') or (action == 'codes' and not draft)
+        if action == 'meter' and (data.get('auto_meter') is not True or 'manual' in data):
+            raise ValueError('请确认自动测光并关闭本次手动参数')
+        if first:
             plane = data.get('plane', '曝光平面')
             if not isinstance(plane, str) or not 1 <= len(plane.strip()) <= 48:
                 raise ValueError('请填写工作面名称（最多 48 字）')
@@ -246,11 +291,16 @@ class VisionAlignment:
                 schema=2, simulation=self.simulation, sensor=list(g.SENSOR), canvas=list(CANVAS),
                 id=secrets.token_hex(12), plane=plane.strip(),
                 tolerance=number(data.get('tolerance'), .01, 10, '最大误差（px）')))
-            if action == 'codes' and data.get('refine') is True:
+            if action in ('meter', 'codes') and data.get('refine') is True:
                 draft['optimization'] = dict(iteration=0, stale=0, trace=[], projections=0,
                     sigma_camera_px=number(data.get('sigma_camera_px', .1), .01, 2, '相机定位噪声假设（px）'))
         else:
             draft = dict(draft, record=dict(draft['record']))
+            if 'metered_camera' in draft['record']:
+                if (data.get('auto_meter') is not True or 'manual' in data
+                        or (data.get('refine') is True) != ('optimization' in draft)):
+                    raise ValueError('测光后标定参数已改变，请重新开始')
+                manual = draft['manual']
         r = draft['record']
         opt = draft.get('optimization')
         if action in REFINEMENT_STAGES:
@@ -265,10 +315,11 @@ class VisionAlignment:
                 points = opt['checks']
                 target = g.cross_targets(points)
         else:
-            k = 0. if action in ('codes', 'manual-frame') else g.coefficient(r)
-            target, points = g.targets('codes' if action == 'manual-frame' else action,
+            k = 0. if action in ('meter', 'codes', 'manual-frame') else g.coefficient(r)
+            target, points = g.targets('codes' if action in ('meter', 'manual-frame') else action,
                                        draft.get('h'), draft.get('points'), k)
         if self.simulation:
+            seconds = 1
             frame, device, dark = g.synthetic(target), 'simulated', g.synthetic()
         else:
             if data.get('confirm_uv') is not True:
@@ -277,15 +328,23 @@ class VisionAlignment:
             pwm = number(data.get('pwm'), 1, 1023, 'PWM')
             if type(pwm) is not int:
                 raise ValueError('PWM 必须是整数')
-            if action in ('codes', 'manual-frame'):
+            if first:
                 draft['light'] = (seconds, pwm)
             elif draft['light'] != (seconds, pwm) or draft['manual'] != manual:
                 raise ValueError('标定参数已改变，请重新确认后开始')
             frame, device, dark = self.acquire(target, draft['manual'], (action, seconds, pwm, r.get('device')), owned)
-        if opt is not None:
-            opt['projections'] += 1
         if not device or r.get('device', device) != device:
             raise ValueError('相机身份改变，请重新标定')
+        if action == 'meter':
+            settings = meter_camera(frame, dark, seconds)
+            validate(dict(purpose='snapshot', manual=settings))
+            r.update(device=device, metered_camera=settings)
+            draft.update(manual=settings, next='codes')
+            if opt is not None:
+                opt['metered'] = True
+            return dict(stage='meter', next='codes', camera_settings=settings, jpeg=preview(frame)), draft
+        if opt is not None:
+            opt['projections'] += 1
         diff = g.difference(frame, dark)
         if action in ('codes', 'manual-frame'):
             r['device'] = device
@@ -340,8 +399,9 @@ class VisionAlignment:
 
     @staticmethod
     def refinement_progress(opt):
+        extra = int(opt.get('metered', False))
         return dict(iteration=opt['iteration'], max_iterations=MAX_REFINEMENTS,
-                    projections=opt['projections'], max_projections=MAX_PROJECTIONS,
+                    projections=opt['projections']+extra, max_projections=MAX_PROJECTIONS+extra,
                     best_iteration=opt.get('best_iteration', 0), trace=opt['trace'],
                     stop_reason=opt.get('stop_reason', ''), adaptive=True,
                     square_px=opt.get('square_px', 100), best_square_px=opt.get('best_square_px', 100),

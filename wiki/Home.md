@@ -1,6 +1,6 @@
 # OpenDLP 使用手册
 
-OpenDLP 是 Elegoo Mars 4 DLP 的树莓派网页控制程序：在浏览器编辑图案、标定尺寸、执行单次曝光。输出为 **2560 × 1440 像素，共 3,686,400 个像素**。
+OpenDLP 是 Elegoo Mars 4 DLP 的树莓派网页控制程序：在浏览器编辑图案、标定尺寸、对位工件、执行单次或矩阵曝光。输出为 **2560 × 1440 像素，共 3,686,400 个像素**。
 
 ## 从这里开始
 
@@ -19,7 +19,7 @@ OpenDLP 是 Elegoo Mars 4 DLP 的树莓派网页控制程序：在浏览器编�
 
 ## 版本选择
 
-[正式发布版](https://github.com/Howardhuang98/OpenDLP/releases)可通过网页 OTA 更新。ChArUco 去畸变、迭代精修、快速复核和曝光矩阵需要[部署当前源码](Deployment)。
+[v0.5 正式版](https://github.com/Howardhuang98/OpenDLP/releases/tag/v0.5)支持矩阵对位、相机自动测光、ChArUco 去畸变、迭代精修与快速复核。首次安装请按[部署教程](Deployment)操作，已启用 OTA 的兼容设备可在网页[检查更新](Updates)。
 
 ## 页面分工
 

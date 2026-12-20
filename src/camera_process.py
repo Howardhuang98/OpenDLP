@@ -39,14 +39,16 @@ class CameraProcess:
         p = self.child
         if p is not None:
             p.stdin.close()
+            # A rejected header may leave 1.25 MiB of pixels in flight. Close
+            # the reader before waiting so a blocked writer can exit.
+            p.stdout.close()
             try:
                 p.wait(timeout=3)
             except subprocess.TimeoutExpired:
                 p.kill()
                 p.wait(timeout=1)
+                self.child = None
                 raise RuntimeError('相机未正常退出，请检查相机状态')
-            finally:
-                p.stdout.close()
             self.child = None
 
     def capture(self, request, guard=None):
@@ -111,7 +113,10 @@ class CameraProcess:
                         interval_ms=interval_ms,
                         elapsed_ms=round((time.monotonic()-start)*1000,1))
         except Exception as exc:
-            self.release()
+            try:
+                self.release()
+            except (RuntimeError, subprocess.TimeoutExpired, OSError) as cleanup:
+                raise RuntimeError(f'{exc}；相机释放异常，请检查设备状态') from cleanup
             if isinstance(exc,(RuntimeError,ValueError)):
                 raise
             raise RuntimeError('采集不可用，请检查相机与系统监控接口') from exc

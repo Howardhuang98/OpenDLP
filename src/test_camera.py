@@ -2,6 +2,8 @@
 import base64
 import io
 import json
+import subprocess
+import sys
 import threading
 import unittest
 import urllib.error
@@ -11,7 +13,7 @@ from PIL import Image
 
 from camera_session import CameraSession, observation_options
 from camera_process import CameraProcess, check_camera_peak
-from camera_worker import Camera, thumbnail, manual_controls
+from camera_worker import Camera, thumbnail, manual_controls, worker_peak_kib
 from camera_geometry import board, corrected, fit, locate, rehearsal, rigid, simulated_frame, DESIGN
 from simulate_control import make_server
 from simulated_camera import SimulatedCamera
@@ -20,6 +22,46 @@ SESSION, CAPTURE = '/api/camera/session', '/api/camera/capture'
 
 
 class CameraMemoryTests(unittest.TestCase):
+    def test_worker_uses_current_address_space_peak(self):
+        with patch('builtins.open', return_value=io.StringIO(
+                'VmPeak: 600000 kB\nVmHWM:\t 26940 kB\nVmRSS: 23040 kB\n')):
+            self.assertEqual(worker_peak_kib(), 26940)
+        for status in ('VmRSS: 50 kB', 'VmHWM: 0 kB', 'VmHWM: 80 MB', 'VmHWM: ? kB'):
+            with patch('builtins.open', return_value=io.StringIO(status)):
+                with self.assertRaisesRegex(ValueError, '内存峰值'):
+                    worker_peak_kib()
+
+    def test_rejected_header_unblocks_real_pipe_without_killing_writer(self):
+        worker = CameraProcess()
+        script = """
+import sys
+sys.stdin.readline()
+print('{"peak_kib":131073}', flush=True)
+try:
+    sys.stdout.buffer.write(bytes(1280*1024))
+except BrokenPipeError:
+    pass
+"""
+        with subprocess.Popen([sys.executable, '-u', '-c', script], stdin=subprocess.PIPE,
+                              stdout=subprocess.PIPE, bufsize=0) as child:
+            worker.child = child
+            with patch('camera_process.resources', return_value=(220, 50)):
+                with self.assertRaisesRegex(RuntimeError, '131073 KiB.*128 MiB'):
+                    worker.capture(dict(purpose='vision_dark'))
+            self.assertEqual(child.poll(), 0)
+            self.assertIsNone(worker.child)
+            worker.release()
+
+    def test_cleanup_timeout_preserves_capture_error_and_reaps_child(self):
+        worker = CameraProcess()
+        child = worker.child = MagicMock()
+        child.wait.side_effect = [subprocess.TimeoutExpired('worker', 3), -9]
+        with patch('camera_process.resources', side_effect=RuntimeError('温度过高')):
+            with self.assertRaisesRegex(RuntimeError, '温度过高.*释放异常'):
+                worker.capture(dict(purpose='vision_dark'))
+        child.kill.assert_called_once()
+        self.assertIsNone(worker.child)
+
     def test_vision_binary_keeps_newlines_and_rechecks_the_window(self):
         raw = bytes(range(256))*5120
         for end, truncated in ((True, False), (False, False), (True, True)):

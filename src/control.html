@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="zh-CN" data-mode="hardware">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>OpenDLP v0.4 · 投影</title>
+<title>OpenDLP v0.5 · 投影</title>
 <style>
 :root{color-scheme:dark;font-family:system-ui,sans-serif;background:#10151e;color:#edf2fa;--muted:#a3afc0;--line:#334158;--accent:#8194ff}*{box-sizing:border-box}body{max-width:1440px;margin:auto;padding:24px}h1{font-size:26px;margin:0 0 5px}h2{font-size:18px;margin:0 0 14px}h3{font-size:14px;margin:0 0 12px;color:var(--accent)}p{margin:10px 0}header{display:flex;align-items:center;justify-content:space-between;gap:16px;margin:22px 0}small,.hint{color:var(--muted)}.hint{font-size:12px;line-height:1.7}.badge,.chip{border-radius:20px;background:#27364b;padding:8px 14px;font-size:12px;white-space:nowrap}.chip{color:#b7c3ff}
 main{display:grid;grid-template-columns:330px minmax(0,1fr);gap:20px;align-items:start}.panel{background:#1a2331;border:1px solid var(--line);border-radius:14px;padding:20px}.group+.group{border-top:1px solid var(--line);margin-top:20px;padding-top:20px}.workspace{display:grid;gap:18px;min-width:0}label{display:block;font-size:13px;margin:10px 0 7px}input,select,button{font:inherit;border-radius:7px;padding:10px;width:100%;border:1px solid #46546d;background:#111a28;color:inherit}input[type=checkbox]{width:auto;margin:0 8px 0 0;accent-color:#8194ff}input[type=file]{font-size:12px}button{cursor:pointer;font-size:13px;font-weight:600}button:disabled{opacity:.42;cursor:default}input:disabled,select:disabled{opacity:.5}button:hover:not(:disabled){border-color:var(--accent)}input:focus-visible,select:focus-visible,button:focus-visible,a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}.row{display:grid;grid-template-columns:1fr 1fr;gap:10px}.checks{display:flex;flex-wrap:wrap;gap:6px 14px}.checks label,.check{display:flex;align-items:center;line-height:1.5}.checks label{margin:8px 0}.toolbar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}.toolbar h2{margin:0}.small-actions{display:flex;gap:8px;align-items:center}.small-actions button{width:auto}.nudge{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:10px}.nudge button{padding:8px}.start{background:#5269ef;border-color:#5269ef}.stop{background:#9c3343;border-color:#9c3343}.actions{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px}.actions button{font-size:15px;padding:13px}.simulation-notice{background:#423414;border:1px solid #d5a83c;border-radius:12px;padding:13px 16px;color:#ffe3a3;font-size:13px;line-height:1.7}
@@ -134,11 +134,16 @@ textarea{width:100%;min-height:100px;resize:vertical;font:12px/1.6 ui-monospace,
 #vision-data .calibration-data{grid-template-columns:minmax(0,1fr) minmax(0,1.5fr)}
 @media(max-width:600px){.calibration-results{grid-template-columns:1fr;gap:12px}.calibration-results>div{display:flex;justify-content:space-between;gap:16px}.calibration-results dd{margin:0}#vision-data .calibration-data{grid-template-columns:1fr}}
 @media(max-width:600px){.calibration-data{grid-template-columns:1fr}.settings-tabs{gap:0}.settings-tabs button{padding:10px 12px}.settings-layout>.panel{padding:18px 0}}
-.matrix-fields{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin:14px 0}.matrix-fields label{font-size:12px;margin:0}.matrix-preview{display:grid;grid-template-columns:minmax(0,2fr) minmax(180px,1fr);gap:16px;margin:14px 0}.matrix-preview img{width:100%;background:#080808}.matrix-preview pre{font-size:12px;margin:0;max-height:260px;overflow:auto}.matrix-actions{display:flex;gap:10px;flex-wrap:wrap}.matrix-actions button{width:auto}#matrix-progress{width:100%;height:6px;margin-top:12px}#vision-recheck-result{white-space:pre-line;font-size:14px}#vision-recheck-image{width:100%;max-height:240px;object-fit:contain;background:#111}@media(max-width:700px){.matrix-fields{grid-template-columns:repeat(2,minmax(0,1fr))}.matrix-preview{grid-template-columns:1fr}}
+.matrix-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(100px,1fr));gap:10px;align-items:end;margin:14px 0}.matrix-fields label{margin:0}.matrix-fields label:first-child{grid-column:span 2}.matrix-fields input,.matrix-fields select,#matrix-exposure input[type=number]{display:block;width:100%;min-width:0;margin-top:5px}
+#matrix-table{display:grid;gap:4px;font-variant-numeric:tabular-nums}#matrix-table>div{background:#262a2c;color:#e1e7ea;text-align:center;border:1px solid var(--line);border-radius:4px;padding:5px 1px;font-size:11px;overflow-wrap:anywhere}#matrix-table small{display:block;color:var(--muted);font-size:10px}
+#matrix-exposure .row>label{min-width:0;flex:1}#matrix-custom{max-height:230px;overflow:auto}#matrix-custom .row{gap:6px;align-items:center}#matrix-custom label{margin:4px 0}
+#matrix-labels{position:absolute;inset:0;pointer-events:none;z-index:2}#matrix-labels span{position:absolute;transform:translate(-50%,-50%);font:600 11px/18px system-ui;min-width:18px;text-align:center;color:white;background:#233444db;border-radius:10px;box-shadow:0 0 0 1px #fafafa88}
+.stale #matrix-labels{display:none}#matrix-progress{width:100%;height:6px;margin-top:12px}#matrix-status:empty{display:none}
+#vision-recheck-result{white-space:pre-line;font-size:14px}#vision-recheck-image{width:100%;max-height:240px;object-fit:contain;background:#111}@media(max-width:700px){.matrix-fields{grid-template-columns:repeat(2,minmax(0,1fr))}}
 </style></head><body>
 <dialog id="history-dialog" aria-labelledby="history-title"><div class="toolbar"><h2 id="history-title">曝光记录</h2><button id="history-close" aria-label="关闭历史详情" title="关闭">×</button></div><p id="history-detail-status" class="hint"></p><img id="history-image" alt="历史曝光图案"><video id="history-video" controls playsinline hidden aria-label="曝光录像"></video><div class="small-actions"><a id="history-image-download" class="download">下载 PNG</a><a id="history-config-download" class="download">下载配置</a><a id="history-video-download" class="download" hidden>下载 MP4</a></div><details><summary>完整配置</summary><pre id="history-config"></pre></details></dialog>
 <dialog id="panel-confirm" aria-labelledby="confirm-title"><form method="dialog"><h2 id="confirm-title">确认操作</h2><p id="confirm-message"></p><div class="actions"><button value="cancel" autofocus>取消</button><button id="confirm-accept" value="accept">确认继续</button></div></form></dialog>
-<div class="page-bar"><div class="brand"><h1>OpenDLP</h1><small id="version-label">v0.4</small></div><nav class="page-nav" aria-label="主导航"><a id="nav-projection" href="#projection" aria-current="page">投影</a><a id="nav-settings" href="#settings">设置</a></nav><div class="task-controls"><span class="badge" id="state" role="status">连接中</span><button id="global-stop" class="stop" disabled>停止任务</button></div></div>
+<div class="page-bar"><div class="brand"><h1>OpenDLP</h1><small id="version-label">v0.5</small></div><nav class="page-nav" aria-label="主导航"><a id="nav-projection" href="#projection" aria-current="page">投影</a><a id="nav-settings" href="#settings">设置</a></nav><div class="task-controls"><span class="badge" id="state" role="status">连接中</span><button id="global-stop" class="stop" disabled>停止任务</button></div></div>
 <aside id="simulation-notice" class="simulation-notice" hidden title="图片处理与导出为真实结果；曝光、自检与日志仅为模拟，不代表硬件验证通过。">模拟模式</aside>
 <p id="global-error" class="error" role="alert" hidden></p>
 <main id="projection-page" aria-label="投影"><div class="workspace"><section class="panel canvas-panel" aria-label="图案预览">
@@ -179,16 +184,29 @@ textarea{width:100%;min-height:100px;resize:vertical;font:12px/1.6 ui-monospace,
 <p id="import-message" class="hint" role="status"></p>
 <section id="tool-options" class="tool-options" aria-label="工具选项" hidden>
 <div id="options-source" hidden><h3>选择图案</h3><div class="pattern-palette" aria-label="预设图案"></div>
-<label for="source">投影图案</label><select id="source"><option value="test">棋盘格＋中心十字</option><option value="upload">上传图片</option><option value="checkerboard">全幅棋盘格</option><option value="grid">定位网格</option><option value="cross">中心十字</option><option value="stripes">竖向条纹</option><option value="dots">点阵</option><option value="white">全白（大面积曝光）</option><option value="black">全黑</option></select>
+<label for="source">投影图案</label><select id="source"><option value="test">棋盘格＋中心十字</option><option value="matrix">曝光测试矩阵</option><option value="upload">上传图片</option><option value="checkerboard">全幅棋盘格</option><option value="grid">定位网格</option><option value="cross">中心十字</option><option value="stripes">竖向条纹</option><option value="dots">点阵</option><option value="white">全白（大面积曝光）</option><option value="black">全黑</option></select>
 <label for="file" id="file-label" hidden>上传图片（≤ 8 MB、≤ 1600 万像素、最长边 ≤ 8192）</label><input id="file" type="file" accept=".png,.jpg,.jpeg,.jfif,.bmp,.dib,.tif,.tiff,.webp,.gif,image/png,image/jpeg,image/bmp,image/tiff,image/webp,image/gif" hidden>
-<p class="hint">支持 PNG / JPEG / BMP / TIFF / WebP / GIF。动画或多页只取第 1 帧／页；HEIC、SVG、PDF 请先转为 PNG。导入新图会重置变换及灰度，并开启“适配”，不改变曝光时间和 PWM。</p>
+<p class="hint" id="upload-help">支持 PNG / JPEG / BMP / TIFF / WebP / GIF。动画或多页只取第 1 帧／页；HEIC、SVG、PDF 请先转为 PNG。导入新图会重置变换及灰度，并开启“适配”，不改变曝光时间和 PWM。</p>
+<div id="matrix-panel" hidden>
+<div class="matrix-fields">
+<label>单格图形<select id="matrix-shape"><option value="solid">实心矩形</option><option value="ellipse">圆形 / 椭圆</option><option value="ring">圆环</option><option value="cross">十字</option><option value="bars">等宽线对</option><option value="resolution">分辨率线组</option><option value="checker">棋盘格</option><option value="dots">点阵</option></select></label>
+<label>行数<input id="matrix-rows" type="number" min="1" max="4" step="1" value="2" required></label>
+<label>列数<input id="matrix-columns" type="number" min="1" max="4" step="1" value="3" required></label>
+<label>单格宽 <span data-matrix-unit>px</span><input id="matrix-width" type="number" step="any" value="160" required></label>
+<label>单格高 <span data-matrix-unit>px</span><input id="matrix-height" type="number" step="any" value="160" required></label>
+<label>列间距 <span data-matrix-unit>px</span><input id="matrix-gap" type="number" step="any" value="40" required></label>
+<label>行间距 <span data-matrix-unit>px</span><input id="matrix-gap_y" type="number" step="any" value="40" required></label>
+<label id="matrix-line-field" hidden>线宽 / 点径 <span data-matrix-unit>px</span><input id="matrix-line" type="number" step="any" value="3" required></label>
+</div>
+<p id="matrix-hint" class="hint"></p>
+</div>
 <div class="row" id="pattern-options" hidden><div><label for="pattern_step">图案间距（px）</label><input id="pattern_step" type="number" min="8" max="512" step="1" value="128" required></div><div><label for="line_width">线宽／点径（px）</label><input id="line_width" type="number" min="1" max="64" step="1" value="4" required></div></div>
 <p class="hint">白色为亮像素，黑色为暗像素。灰度、PWM 均不等于标定光强。</p></div>
 <div id="options-transform" hidden><h3>精确变换</h3>
 <label class="check"><input id="fit" type="checkbox">先缩小适配画布（保持比例）</label>
 <div class="row"><div><label for="scale">缩放（%）</label><input id="scale" type="number" min="1" max="400" step="0.1" value="100" required></div><div><label for="rotation">顺时针旋转（°）</label><input id="rotation" type="number" min="-180" max="180" step="0.1" value="0" required></div></div>
 <div class="checks"><label><input id="flip_x" type="checkbox">左右翻转</label><label><input id="flip_y" type="checkbox">上下翻转</label></div>
-<div class="row"><div><label for="x">水平偏移 X（px）</label><input id="x" type="number" min="-2560" max="2560" step="1" value="0" required></div><div><label for="y">垂直偏移 Y（px）</label><input id="y" type="number" min="-1440" max="1440" step="1" value="0" required></div></div>
+<div id="offset-pixels" class="row"><div><label for="x">水平偏移 X（px）</label><input id="x" type="number" min="-2560" max="2560" step="1" value="0" required></div><div><label for="y">垂直偏移 Y（px）</label><input id="y" type="number" min="-1440" max="1440" step="1" value="0" required></div></div>
 <p class="hint">偏移相对于居中位置：X 正数向右，Y 正数向下。最近邻采样保留像素边界。</p>
 <select id="tool-step" aria-label="工具移动步长" hidden><option value="1">1 px</option><option value="10" selected>10 px</option><option value="100">100 px</option></select>
 <label for="nudge-step">位置微调步长</label><select id="nudge-step"><option value="1">1 px</option><option value="10" selected>10 px</option><option value="100">100 px</option></select>
@@ -216,7 +234,7 @@ textarea{width:100%;min-height:100px;resize:vertical;font:12px/1.6 ui-monospace,
 <defs><filter id="vision-tint" color-interpolation-filters="sRGB"><feColorMatrix values="1 0 0 0 0  0 .12 0 0 0  0 0 .21 0 0  0 0 0 1 0"/></filter></defs>
 <path id="vision-shade" fill-rule="evenodd" fill="#12171c" fill-opacity=".45"/>
 <path id="vision-border" fill="none" stroke="#5bedd0" stroke-width="4"/></svg>
-<div id="overlay" class="overlay" hidden></div></div>
+<div id="matrix-labels" hidden aria-hidden="true"></div><div id="overlay" class="overlay" hidden></div></div>
 </div></div>
 <div class="readout"><span id="cursor">坐标：—</span><output id="axis-unit" aria-label="坐标单位">px</output><label class="check"><input id="show-grid" type="checkbox">参考网格</label><span class="coordinate-end" id="coordinate-end">2559, 1439 px ↘</span></div>
 <p id="image-warning" class="warning" hidden></p>
@@ -226,30 +244,27 @@ textarea{width:100%;min-height:100px;resize:vertical;font:12px/1.6 ui-monospace,
 <div id="image-meta" class="preview-meta">生成预览后显示图案尺寸与位置。</div>
 <p class="hint">输出 2560 × 1440 灰度 PNG。毫米读数需实测标定，标定不改变输出像素。</p></details></section>
 <aside class="inspector" aria-label="曝光与设备"><section class="panel exposure-panel" aria-label="曝光控制"><h2>曝光</h2>
-<div class="row"><div><label for="seconds">曝光时间（秒）</label><input id="seconds" type="number" min="0.1" max="120" step="0.1" value="10" required></div><div><label for="pwm">LED PWM（0–1023）</label><input id="pwm" type="number" min="0" max="1023" step="1" value="100" required></div></div>
+<div id="matrix-exposure" hidden>
+<label>曝光测试矩阵<select id="matrix-mode"><option value="time">逐格递增时间</option><option value="power">逐格递增 PWM</option><option value="dual">列时间 × 行 PWM</option><option value="custom">逐格自定义</option></select></label>
+<div class="row" id="matrix-times"><label>起始时间 s<input id="matrix-first" type="number" min="0.1" max="600" step="any" value="2" required></label>
+<label id="matrix-step-field">时间步长 s<input id="matrix-step" type="number" min="0" max="600" step="any" value="2" required></label></div>
+<div class="row" id="matrix-powers"><label>起始 PWM<input id="matrix-pwm" type="number" min="1" max="1023" step="1" value="100" required></label>
+<label id="matrix-power-field">PWM 步长<input id="matrix-pwm_step" type="number" min="0" max="1022" step="1" value="50" required></label></div>
+<div id="matrix-custom" hidden></div>
+<p class="hint" id="matrix-summary" role="status"></p>
+<div id="matrix-table" aria-label="各格曝光秒数及 PWM"></div>
+<p class="hint">按原始行列依次曝光，单格和整组累计均最多 600 秒。编号只在画布上显示。矩阵不录像。</p>
+<label class="check"><input type="checkbox" id="matrix-numbers" checked>显示格号</label>
+</div>
+<div id="single-exposure"><div class="row"><div><label for="seconds">曝光时间（秒）</label><input id="seconds" type="number" min="0.1" max="600" step="0.1" value="10" required></div><div><label for="pwm">LED PWM（0–1023）</label><input id="pwm" type="number" min="0" max="1023" step="1" value="100" required></div></div>
 <div id="uv-camera" hidden>
 <label class="check" title="MP4 · 640 × 512 灰度 · 最高 2 FPS"><input type="checkbox" autocomplete="off" id="uv-record">保存曝光视频</label>
 </div>
+</div>
+<progress id="matrix-progress" max="1" value="0" aria-label="已完成格数" hidden></progress><p id="matrix-status" class="hint" role="status" hidden></p>
 <label class="check"><input id="covered" type="checkbox" disabled><span id="covered-label">已核对当前预览与参数，关闭 UV 遮光罩，准备曝光</span></label>
 <div class="actions"><button id="start" class="start" disabled>开始曝光</button><button id="stop" class="stop" disabled>停止任务</button></div><p id="elapsed" class="hint">待机</p><p id="error" class="error" role="alert"></p><details><summary>运行日志</summary><pre id="log"></pre></details></section>
 <section class="panel diagnostic"><details id="diagnostic-details"><summary id="diagnostic-title">设备自检与连接</summary><p id="service" class="hint">服务连接中</p><button id="diagnose">运行自检（不曝光）</button><p class="hint" id="diagnostic-hint">检测启动、通信、复用和待机，结束后关闭投影控制器。SPI 仅检测接口打开；不验证光输出。</p><p id="hardware" class="hint">硬件未检测</p><pre id="checks"></pre></details></section></aside></div>
-<section class="history-panel"><details id="matrix-panel"><summary>曝光测试矩阵</summary>
-<p class="hint">固定 PWM，按行逐格曝光白色方块。编号与时间仅在预览旁显示，不投影到材料。</p>
-<div class="matrix-fields">
-<label>行<input id="matrix-rows" type="number" min="1" max="4" step="1" value="2"></label>
-<label>列<input id="matrix-columns" type="number" min="1" max="4" step="1" value="3"></label>
-<label>方块宽 px<input id="matrix-width" type="number" min="8" max="1000" step="1" value="160"></label>
-<label>方块高 px<input id="matrix-height" type="number" min="8" max="1000" step="1" value="160"></label>
-<label>间隔 px<input id="matrix-gap" type="number" min="8" max="500" step="1" value="40"></label>
-<label>中心 X 偏移 px<input id="matrix-x" type="number" min="-2560" max="2560" step="1" value="0"></label>
-<label>中心 Y 偏移 px<input id="matrix-y" type="number" min="-1440" max="1440" step="1" value="0"></label>
-<label>起始时间 s<input id="matrix-first" type="number" min="0.1" max="120" step="0.1" value="2"></label>
-<label>逐格增加 s<input id="matrix-step" type="number" min="0" max="120" step="0.1" value="2"></label>
-<label>PWM<input id="matrix-pwm" type="number" min="1" max="1023" step="1" value="100"></label>
-</div><div id="matrix-preview" class="matrix-preview" hidden><img id="matrix-image" alt="曝光矩阵布局，时间对应右侧行列编号"><pre id="matrix-table"></pre></div>
-<div class="matrix-actions"><button id="matrix-preview-button">预览矩阵</button><button id="matrix-start" class="start" disabled>开始矩阵曝光</button><button id="matrix-stop" class="stop" disabled>停止矩阵</button></div>
-<progress id="matrix-progress" max="1" value="0" aria-label="已完成格数" hidden></progress><p id="matrix-status" class="hint" role="status"></p><p id="matrix-error" class="error" role="alert"></p>
-</details></section>
 <section class="history-panel"><p id="history-save-error" class="error" role="alert"></p><details id="exposure-history"><summary>历史记录</summary><p id="history-message" class="hint" role="status"></p><div id="history-list"></div><div class="history-footer"><button id="history-refresh" title="刷新历史记录" aria-label="刷新历史记录">↻</button><button id="history-more" hidden>加载更多</button><span class="hint">自动保存图案、配置与录像</span></div></details></section></main>
 <main id="settings-page" class="settings-layout" aria-label="设置" hidden>
 <div class="settings-intro"><h2 tabindex="-1" id="settings-heading">设置</h2><nav class="settings-tabs" aria-label="设置分类"><button data-settings="exposure" aria-pressed="true">曝光</button><button data-settings="calibration" aria-pressed="false">标定</button><button data-settings="wifi" aria-pressed="false">Wi-Fi</button><button data-settings="firmware" aria-pressed="false">固件更新</button></nav><p id="settings-task-note" class="hint" hidden>任务运行中</p></div>
@@ -322,17 +337,19 @@ textarea{width:100%;min-height:100px;resize:vertical;font:12px/1.6 ui-monospace,
 </div>
 <div id="vision-auto-panel">
 <div id="vision-wizard">
-<ol id="vision-steps" aria-label="视觉标定步骤"><li id="vision-step-1" aria-current="step">1 放置白纸</li><li id="vision-step-2">2 自动标定</li><li id="vision-step-3">3 查看结果</li></ol>
+<ol id="vision-steps" aria-label="视觉标定步骤"><li id="vision-step-1" aria-current="step">1 白纸与测光</li><li id="vision-step-2">2 自动标定</li><li id="vision-step-3">3 查看结果</li></ol>
 <div id="vision-prepare">
 <p id="vision-paper">请在工件曝光面相同的高度铺平一张白纸。</p>
-<p class="hint">白纸覆盖投影区域，固定相机和焦距。首轮投影 ChArUco 棋盘，先估算工作面径向畸变，再拟合透视。请让棋盘交点覆盖视野中心和边缘。</p>
+<p class="hint">白纸覆盖投影区域，固定相机和焦距。请让棋盘覆盖视野中心和边缘。</p>
+<label class="check"><input id="vision-meter" type="checkbox" checked>先自动调整相机曝光与增益</label>
+<p class="hint" id="vision-budget"></p>
 <details><summary>标定参数</summary>
 <div class="row"><label>工作面<input id="vision-plane" value="曝光平面" maxlength="48"></label><label>最大误差（px）<input id="vision-limit" type="number" min="0.01" max="10" step="0.01" value="1"></label></div>
 <label class="check"><input id="vision-refine" type="checkbox" checked>自适应缩小与精修</label>
 <label>相机点定位噪声假设 σ（相机 px）<input id="vision-sigma" type="number" min="0.01" max="2" step="0.01" value="0.1"></label>
 <p class="hint">按成像质量尝试 100 → 64 → 40 → 24 px，最多 4 轮；不清晰或验证变差时保留较好结果。σ 仅用于理论估算。</p>
 </details>
-<div id="vision-light" hidden><div class="row"><label>单次投影（秒）<input type="number" id="vision-seconds" min="0.1" max="3" step="0.1" placeholder="0.1–3"></label><label>PWM<input type="number" id="vision-pwm" min="1" max="1023" step="1" placeholder="1–1023"></label></div><p class="hint">基础标定 3 次；开启精修最多 12 次。相机默认 20 ms、0 dB。</p></div>
+<div id="vision-light" hidden><div class="row"><label>单次投影（秒）<input type="number" id="vision-seconds" min="0.1" max="3" step="0.1" placeholder="0.1–3"></label><label>PWM<input type="number" id="vision-pwm" min="1" max="1023" step="1" placeholder="1–1023"></label></div></div>
 </div>
 <div id="vision-running" hidden>
 <p><span id="vision-round" role="status"></span><small id="vision-time"></small></p>
@@ -346,6 +363,7 @@ textarea{width:100%;min-height:100px;resize:vertical;font:12px/1.6 ui-monospace,
 </div>
 </div>
 </div>
+<p class="hint" id="vision-meter-result" role="status" hidden></p>
 <p class="hint" id="vision-radial" hidden></p>
 <div id="vision-quality" hidden><dl class="calibration-results"><div><dt>最终验证 RMS</dt><dd id="vision-rms"></dd></div><div><dt>理论定位 RMS（模型）</dt><dd id="vision-theory"></dd></div></dl><p id="vision-convergence" class="hint"></p><details><summary>精度估算与迭代记录</summary><p id="vision-assumptions" class="hint"></p><pre id="vision-trace" style="font-size:12px;white-space:pre-wrap"></pre></details></div>
 <details id="vision-data" class="calibration-parameters" hidden><summary>查看参数与有效区域</summary><div class="calibration-data"><svg id="vision-map" viewBox="0 0 2560 1440" role="img" aria-label="DLP 全幅与对位有效区域"><rect width="2560" height="1440" fill="#111"/><polygon id="vision-map-region" fill="#6ed6bd30" stroke="#6ed6bd" stroke-width="8"/><path d="M70 220V70H260" fill="none" stroke="#ddd" stroke-width="6"/><text x="280" y="90" fill="#ddd" font-size="50">X</text><text x="50" y="290" fill="#ddd" font-size="50">Y</text></svg><pre id="vision-matrix"></pre><p class="hint" id="vision-data-label"></p></div><button id="vision-reset">清除标定</button></details>
@@ -376,7 +394,7 @@ textarea{width:100%;min-height:100px;resize:vertical;font:12px/1.6 ui-monospace,
 <p id="cw-target-description" class="hint"></p><img id="cw-image" class="wizard-target" alt="固定像素标定图，四角分别为 A、B、C、D" hidden>
 <div class="small-actions"><button id="cw-preview">重新生成预览</button><a id="cw-download" class="download" download="dlp-calibration.png" aria-disabled="true">下载标定 PNG</a></div>
 <p class="hint">在曝光平面测量 A→B（水平）、A→C（垂直）的十字中心距。</p>
-<div class="row"><div><label for="cw-seconds">单次投影时间（秒）</label><input id="cw-seconds" type="number" min="0.1" max="120" step="0.1" required></div><div><label for="cw-pwm">标定投影 PWM（0–1023）</label><input id="cw-pwm" type="number" min="0" max="1023" step="1" required></div></div>
+<div class="row"><div><label for="cw-seconds">单次投影时间（秒）</label><input id="cw-seconds" type="number" min="0.1" max="600" step="0.1" required></div><div><label for="cw-pwm">标定投影 PWM（0–1023）</label><input id="cw-pwm" type="number" min="0" max="1023" step="1" required></div></div>
 <label class="check"><input id="cw-safe" type="checkbox"><span id="cw-safe-label">已核对图案和参数，现场已按 UV 规程做好遮光与防护</span></label>
 <div class="row"><button id="cw-project" disabled>投影当前标定图</button><button id="cw-stop" class="stop" disabled>停止投影</button></div>
 <p id="cw-task" class="hint" role="status"></p>
@@ -409,7 +427,7 @@ textarea{width:100%;min-height:100px;resize:vertical;font:12px/1.6 ui-monospace,
 <section class="panel" id="settings-panel" aria-labelledby="defaults-title"><h2 id="defaults-title">默认参数</h2>
 <p id="settings-storage" class="hint">正在读取设置…</p><button id="settings-reload">重新加载设置</button>
 
-<div class="row"><div><label for="default-seconds">默认曝光时间（秒）</label><input id="default-seconds" type="number" min="0.1" max="120" step="0.1" value="10" required></div><div><label for="default-pwm">默认 PWM</label><input id="default-pwm" type="number" min="0" max="1023" step="1" value="100" required></div></div>
+<div class="row"><div><label for="default-seconds">默认曝光时间（秒）</label><input id="default-seconds" type="number" min="0.1" max="600" step="0.1" value="10" required></div><div><label for="default-pwm">默认 PWM</label><input id="default-pwm" type="number" min="0" max="1023" step="1" value="100" required></div></div>
 <div class="row"><div><label for="record-before">曝光前录像（秒）</label><input id="record-before" type="number" min="0" max="30" step="0.1" value="5" required></div><div><label for="record-after">曝光后录像（秒）</label><input id="record-after" type="number" min="0" max="30" step="0.1" value="5" required></div></div>
 <label for="default-poll">状态刷新间隔（毫秒）</label><input id="default-poll" type="number" min="1000" max="5000" step="100" value="1000" required>
 <div class="checks"><label><input id="default-auto" type="checkbox" checked>默认自动预览</label><label><input id="default-grid" type="checkbox">默认显示参考网格</label></div>
@@ -519,6 +537,7 @@ function resetPrecisionSize(){
 }
 function precisionDimensions(){
     const source=el('source').value;
+    if(source==='matrix')return matrixDimensions();
     const base=el('size-width').value?[Number(el('size-width').value),Number(el('size-height').value)]:
         source==='upload'?(previewMeta?.source==='upload'?previewMeta.source_size:null):[2560,1440];
     if(!base)return null;
@@ -545,12 +564,13 @@ function applyPrecision(key){
     try{
         const value=numeric('precise-'+key),c=savedSettings?.calibration,units=[c?.sx||1,c?.sy||1];
         if(key==='width'||key==='height'){
-            const size=precisionDimensions();if(!size)throw Error('先导入图片并生成预览');
+            const size=precisionDimensions();if(!size)throw Error(el('source').value==='matrix'?'请先修正单格尺寸与间距':'先导入图片并生成预览');
             const i=key==='width'?0:1,pixels=Math.round(value/units[i]);
             const next=[...size];next[i]=pixels;
             if(el('precise-link').checked)next[1-i]=Math.max(1,Math.round(size[1-i]*pixels/size[i]));
             if(next.some(n=>!Number.isFinite(n)||n<1||n>8192)||next[0]*next[1]>16000000)throw Error('尺寸需为 1–8192 px，总像素不超过 1600 万');
-            el('size-width').value=next[0];el('size-height').value=next[1];
+            if(el('source').value==='matrix')resizeMatrix(next);
+            else{el('size-width').value=next[0];el('size-height').value=next[1];}
             el('scale').value=100;el('fit').checked=false;
         }else{
             const target=key==='angle'?'rotation':key,field=el(target);
@@ -594,7 +614,7 @@ function openToolOptions(name){
     for(const button of document.querySelectorAll('[data-options]'))button.setAttribute('aria-expanded',String(button.dataset.options===name));
 }
 for(const button of document.querySelectorAll('[data-options]'))button.onclick=()=>openToolOptions(button.getAttribute('aria-expanded')==='true'?null:button.dataset.options);
-const patternIcons={test:'▦',upload:'↥',checkerboard:'▦',grid:'▤',cross:'＋',stripes:'▥',dots:'⠿',white:'□',black:'■'};
+const patternIcons={matrix:'▩',test:'▦',upload:'↥',checkerboard:'▦',grid:'▤',cross:'＋',stripes:'▥',dots:'⠿',white:'□',black:'■'};
 for(const option of el('source').options){
     if(option.value==='upload')continue;
     const button=document.createElement('button'),icon=document.createElement('span'),label=document.createElement('span');
@@ -605,7 +625,7 @@ for(const option of el('source').options){
 function drawingAction(action){
     if(busy||submitting||settingsPending)return;
     const change=(id,value)=>{el(id).value=Math.min(Number(el(id).max),Math.max(Number(el(id).min),Math.round(value*10)/10));};
-    const step=Number(el('nudge-step').value);
+    const step=nudgePixels(action==='left'||action==='right'?'x':'y');
     if(action==='left'||action==='right')change('x',numeric('x')+(action==='left'?-step:step));
     else if(action==='up'||action==='down')change('y',numeric('y')+(action==='up'?-step:step));
     else if(action==='center'){el('x').value=0;el('y').value=0;}
@@ -625,6 +645,7 @@ el('nudge-step').onchange=()=>{el('tool-step').value=el('nudge-step').value;};
 el('tool-upload').onclick=()=>{if(busy||submitting||settingsPending)return;openToolOptions('source');el('file').click();};
 function acceptImport(file){
     if(busy||submitting||settingsPending||gesture)return;
+    if(typeof visionPhoto!=='undefined'&&visionPhoto&&el('vision-lock').checked)return;
     if(!file||file.size===0||file.size>8000000){el('import-message').textContent='请选择非空图片，单个文件不能超过 8 MB。原图案未改变。';return;}
     importedFile=file;fileCache=null;filePromise=null;el('source').value='upload';
     resetPrecisionSize();previewMeta=null;
@@ -641,11 +662,22 @@ interactionCanvas.addEventListener('drop',event=>{event.preventDefault();interac
 // Prevent a missed file drop elsewhere from navigating away and losing the editor.
 for(const name of ['dragover','drop'])document.addEventListener(name,event=>{if(Array.from(event.dataTransfer?.types||[]).includes('Files'))event.preventDefault();});
 
-function sourceVisibility(){const source=el('source').value;el('file').hidden=el('file-label').hidden=source!=='upload';el('pattern-options').hidden=!['checkerboard','grid','cross','stripes','dots'].includes(source);}
+function sourceVisibility(){const source=el('source').value;
+    const matrix=source==='matrix';
+    el('matrix-panel').hidden=el('matrix-exposure').hidden=!matrix;
+    if(!matrix)el('matrix-labels').hidden=true;
+    el('single-exposure').hidden=matrix;
+    el('upload-help').hidden=source!=='upload';
+    el('start').textContent=matrix?(simulation?'模拟矩阵曝光':'开始矩阵曝光'):(simulation?'开始模拟曝光':'开始曝光');
+    if(matrix){
+        el('uv-record').checked=false;
+        for(const k of ['fit','invert','binary'])el(k).checked=false;
+    }
+    el('file').hidden=el('file-label').hidden=source!=='upload';el('pattern-options').hidden=!['checkerboard','grid','cross','stripes','dots'].includes(source);}
 function invalidate(){revision++;el('covered').checked=false;el('preview-wrap').classList.add('stale');el('preview-state').textContent='参数已变更 · 等待预览';el('preview-state').classList.remove('ready');clearPreviewError();el('image-meta').textContent='当前显示为旧预览，请更新后再使用。';el('image-warning').hidden=true;el('download').removeAttribute('href');clearTimeout(previewTimer);if(rendering)queued=true;if(el('auto-preview').checked&&!gesture)previewTimer=setTimeout(preview,400);updatePhysicalSize();buttons();}
 function numeric(id){if(!el(id).checkValidity()||!Number.isFinite(el(id).valueAsNumber))throw Error('请检查参数：'+(document.querySelector(`label[for="${id}"]`)?.textContent||id));return el(id).valueAsNumber;}
 async function imageData(){if(el('source').value!=='upload')return null;const file=importedFile||el('file').files[0];if(!file)throw Error('请先选择图片');if(file.size>8000000)throw Error('图片文件不得超过 8 MB');if(file!==fileCache){fileCache=file;filePromise=new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result.split(',')[1]);reader.onerror=()=>reject(Error('无法读取图片'));reader.readAsDataURL(file);});}return filePromise;}
-async function data(){const payload={source:el('source').value,editor:{}};for(const id of numericFields)payload.editor[id]=numeric(id);for(const id of flagFields)payload.editor[id]=el(id).checked;if(el('size-width').value){payload.editor.width=Number(el('size-width').value);payload.editor.height=Number(el('size-height').value);}payload.image=await imageData();return payload;}
+async function data(){if(el('source').value==='matrix')return {matrix:matrixOptions()};const payload={source:el('source').value,editor:{}};for(const id of numericFields)payload.editor[id]=numeric(id);for(const id of flagFields)payload.editor[id]=el(id).checked;if(el('size-width').value){payload.editor.width=Number(el('size-width').value);payload.editor.height=Number(el('size-height').value);}payload.image=await imageData();return payload;}
 async function post(path,payload){const response=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json','X-Control-Token':token},body:JSON.stringify(payload)});if(!response.ok){let message='请求失败（'+response.status+'）';try{message=(await response.json()).error||message;}catch{}throw Error(message);}return response;}
 function previewFailureInfo(error){
     const reason=error?.message||'服务未返回具体原因，请检查连接后重试。';
@@ -685,12 +717,16 @@ async function preview(){
     try{
         const payload=await data();if(current!==revision)return;
         const request=typeof visionPhoto!=='undefined'&&visionPhoto?{...payload,vision_photo:visionPhoto}:payload;
-        const response=await post('/api/preview',request),meta=JSON.parse(response.headers.get('X-Image-Meta')||'null');
+        const response=await post(payload.matrix?'/api/matrix/preview':'/api/preview',request);
+        const batch=payload.matrix?await response.json():null;
+        const meta=batch?batch.meta:JSON.parse(response.headers.get('X-Image-Meta')||'null');
         if(!meta||!meta.sha256)throw Error('服务不支持图案编辑器，请同步更新 Python 服务并重启');
-        const blob=await response.blob();if(current!==revision)return;
+        const blob=batch?new Blob([Uint8Array.from(atob(batch.png),ch=>ch.charCodeAt(0))],{type:'image/png'}):await response.blob();
+        if(current!==revision)return;
         const url=URL.createObjectURL(blob),old=previewURL;previewURL=url;el('image').src=url;
         try{await el('image').decode();}catch{URL.revokeObjectURL(url);throw Error('预览图像无法显示');}
         if(old)URL.revokeObjectURL(old);if(current!==revision)return;
+        if(batch){meta.plan=batch.plan;renderMatrixPlan(batch.plan);}
         previewPayload=payload;previewMeta=meta;previewRevision=current;el('preview-wrap').classList.remove('stale');el('preview-state').textContent=meta.clipped?'预览已更新 · 画布外内容不投影':'预览已更新';el('preview-state').classList.add('ready');
         if(request.vision_photo){visionBlocked=meta.vision_error||(meta.vision?'':'请重新拍摄工件');el('vision-message').textContent=visionBlocked||meta.vision_warning||'';el('vision-message').className=visionBlocked?'error':'hint';}
         updatePhysicalSize();
@@ -704,7 +740,7 @@ for(const id of editFields.filter(id=>id!=='file'))el(id).addEventListener(el(id
 el('auto-preview').onchange=()=>{clearTimeout(previewTimer);if(el('auto-preview').checked&&!fresh())preview();};el('show-grid').onchange=()=>{el('overlay').hidden=!el('show-grid').checked;};el('preview').onclick=preview;el('covered').onchange=buttons;
 for(const id of ['seconds','pwm'])el(id).oninput=()=>{el('covered').checked=false;buttons();};
 el('reset').onclick=()=>{resetPrecisionSize();const defaults={scale:100,rotation:0,x:0,y:0,threshold:128,pattern_step:128,line_width:4};for(const [key,value] of Object.entries(defaults))el(key).value=value;for(const id of flagFields)el(id).checked=false;invalidate();};
-for(const [id,axis,direction] of [['move-left','x',-1],['move-right','x',1],['move-up','y',-1],['move-down','y',1]])el(id).onclick=()=>run(async()=>{const input=el(axis),value=numeric(axis)+direction*Number(el('nudge-step').value);input.value=Math.max(Number(input.min),Math.min(Number(input.max),value));invalidate();});
+for(const [id,axis,direction] of [['move-left','x',-1],['move-right','x',1],['move-up','y',-1],['move-down','y',1]])el(id).onclick=()=>run(async()=>{const input=el(axis),value=numeric(axis)+direction*nudgePixels(axis);input.value=Math.max(Number(input.min),Math.min(Number(input.max),value));invalidate();});
 el('preview-wrap').onpointermove=event=>{const rect=el('preview-wrap').getBoundingClientRect(),x=Math.min(2559,Math.max(0,Math.floor((event.clientX-rect.left)*2560/rect.width))),y=Math.min(1439,Math.max(0,Math.floor((event.clientY-rect.top)*1440/rect.height))),c=savedSettings?.calibration;el('cursor').textContent=el('axis-unit').value==='mm'&&c?`X: ${(x*c.sx).toFixed(3)} mm · Y: ${(y*c.sy).toFixed(3)} mm`:`X: ${x} px · Y: ${y} px`;};el('preview-wrap').onpointerleave=()=>{el('cursor').textContent='坐标：—';};
 // Gesture calculations are in output-pixel coordinates, independent of browser size.
 function gestureValues(start,dx,dy,mode,shift){
@@ -766,6 +802,7 @@ document.addEventListener('keydown',event=>{if(event.key==='Escape'&&gesture){ev
 window.addEventListener('blur',()=>finishGesture(true));
 el('start').onclick=()=>run(async()=>{
     if(gesture||!fresh()||rendering||!el('covered').checked)throw Error('请更新预览并确认');
+    if(previewPayload.matrix)return startMatrix();
     const payload={...previewPayload,seconds:numeric('seconds'),pwm:numeric('pwm'),expected_image_sha256:previewMeta.sha256};
     if(visionPhoto){if(visionBlocked)throw Error(visionBlocked);payload.vision_photo=visionPhoto;}
     if(el('uv-record').checked){
@@ -833,6 +870,7 @@ function showCalibration(){
     el('cal-matrix').textContent=c?`X 基向量 (${c.sx.toPrecision(6)}, 0) mm/px\nY 基向量 (0, ${c.sy.toPrecision(6)}) mm/px\n\n像素 → 毫米\n[ ${c.sx.toPrecision(6)}   0   0 ]\n[ 0   ${c.sy.toPrecision(6)}   0 ]\n[ 0   0   1 ]`:'';
     if(c?.verification_report)el('cal-matrix').textContent+=`\n\n验证误差 X ${c.verification_report.error_x_percent.toFixed(2)}% / Y ${c.verification_report.error_y_percent.toFixed(2)}%`;
     drawCoordinateAxes();updatePhysicalSize();el('cursor').textContent='坐标：—';
+    if(typeof matrixUnits==='function')matrixUnits();
     if(typeof syncPrecision==='function')syncPrecision();
 }
 function fillSettings(){
@@ -866,7 +904,7 @@ function showPage(focus=false){
     for(const [id,active] of [['nav-projection',!settings],['nav-settings',settings]]){
         if(active)el(id).setAttribute('aria-current','page');else el(id).removeAttribute('aria-current');
     }
-    document.title=(simulation?'[模拟] ':'')+'OpenDLP v0.4 · '+(settings?'设置':'投影');
+    document.title=(simulation?'[模拟] ':'')+'OpenDLP v0.5 · '+(settings?'设置':'投影');
     el('covered').checked=false;el('wifi-confirm').checked=false;el('wifi-add-confirm').checked=false;
     buttons();
     if(focus){el(settings?'settings-heading':'projection-heading').focus({preventScroll:true});window.scrollTo(0,0);}
@@ -1295,53 +1333,173 @@ el('history-refresh').onclick=()=>{historySignature='';refreshHistory(true);};
 el('history-more').onclick=()=>refreshHistory(true,true);
 window.addEventListener('hashchange',()=>{refreshMachine(true);refreshHistory(true);});
 // End machine and history controls.
-// Exposure matrix: a separate, previewed server-owned batch, never a browser timer.
-const matrixFields=['rows','columns','width','height','gap','x','y','first','step','pwm'];
-let matrixPreview=null,matrixPending=false,matrixActive=false;
+// Exposure matrix: edit on the main canvas, execute sequentially on the server.
+const matrixLengths={width:0,height:1,gap:0,gap_y:1,line:0};
+const nudgeMillimeters={1:.1,10:.5,100:1};
+const matrixFields=['rows','columns','shape','mode',...Object.keys(matrixLengths),'first','step','pwm','pwm_step'];
+let matrixPitch=[1,1],matrixCalibrated=false;
 var matrixControlsReady=true;
-function matrixOptions(){return Object.fromEntries(matrixFields.map(k=>[k,numeric('matrix-'+k)]));}
+const mf=k=>el('matrix-'+k);
+function matrixUnits(){
+    const c=savedSettings?.calibration,next=[c?.sx||1,c?.sy||1];
+    if(Boolean(c)===matrixCalibrated&&next.every((n,i)=>matrixPitch[i]===n))return;
+    for(const [key,axis] of Object.entries(matrixLengths)){
+        const input=mf(key);
+        if(input.value!=='')input.value=Number((Math.round(Number(input.value)/matrixPitch[axis])*next[axis]).toFixed(6));
+    }
+    matrixPitch=next;matrixCalibrated=Boolean(c);
+    for(const unit of document.querySelectorAll('[data-matrix-unit]'))unit.textContent=c?'mm':'px';
+    el('offset-pixels').hidden=Boolean(c);
+    for(const id of ['tool-step','nudge-step']){
+        for(const option of el(id).options)option.textContent=c?nudgeMillimeters[option.value]+' mm':option.value+' px';
+    }
+    if(el('source').value==='matrix')invalidate();
+}
+function nudgePixels(axis){
+    const amount=Number(el('nudge-step').value);
+    return matrixCalibrated?Math.max(1,Math.round(nudgeMillimeters[amount]/matrixPitch[axis==='x'?0:1])):amount;
+}
+function matrixGeometry(){
+    const p={rows:numeric('matrix-rows'),columns:numeric('matrix-columns'),shape:mf('shape').value};
+    const scale=numeric('scale')/100;
+    function length(key,axis=matrixLengths[key]){
+        const value=numeric('matrix-'+key);
+        if(value<=0||(!matrixCalibrated&&!Number.isInteger(value)))throw Error('请填写有效的正尺寸，像素值须为整数');
+        return Math.round(value*scale/matrixPitch[axis]);
+    }
+    for(const key of ['width','height','gap','gap_y'])p[key]=length(key);
+    for(const [k,name,max] of [['width','单格宽',1000],['height','单格高',1000],['gap','列间距',500],['gap_y','行间距',500]]){
+        if(p[k]<8||p[k]>max){
+            const pitch=matrixPitch[matrixLengths[k]];
+            throw Error(name+'缩放后须在 '+Number((8*pitch).toFixed(5))+'–'+Number((max*pitch).toFixed(5))+(matrixCalibrated?' mm':' px')+' 范围内');
+        }
+    }
+    if(!['solid','ellipse'].includes(p.shape)){
+        p.line_x=length('line',0);p.line_y=length('line',1);
+        if(Math.min(p.line_x,p.line_y)<1)throw Error('线宽或点径小于投影像素，请增大尺寸');
+
+    }
+    return p;
+}
+function matrixDimensions(){
+    try{
+        const p=matrixGeometry();
+        return [p.columns*p.width+(p.columns-1)*p.gap,p.rows*p.height+(p.rows-1)*p.gap_y];
+    }catch{return null;}
+}
+function resizeMatrix(next){
+    const p=matrixGeometry(),size=matrixDimensions();
+    const values={};
+    for(const [axis,n,w,gap] of [[0,p.columns,'width','gap'],[1,p.rows,'height','gap_y']]){
+        const spacing=Math.round(p[gap]*next[axis]/size[axis]);
+        const width=Math.round((next[axis]-(n-1)*spacing)/n);
+        if(width<8||width>1000||spacing<8||spacing>500)throw Error('缩放后单格尺寸或间距超出范围');
+        values[w]=width;values[gap]=spacing;
+    }
+    if(p.line_x)values.line=Math.max(1,Math.round(p.line_x*next[0]/size[0]));
+    for(const [k,v] of Object.entries(values))mf(k).value=Number((v*matrixPitch[matrixLengths[k]]).toFixed(8));
+}
+function matrixOptions(){
+    const p=matrixGeometry(),mode=mf('mode').value,custom=mode==='custom';
+    Object.assign(p,{mode,x:numeric('x'),y:numeric('y'),rotation:numeric('rotation'),
+        flip_x:el('flip_x').checked,flip_y:el('flip_y').checked,
+        first:custom?0.1:numeric('matrix-first'),pwm:custom?1:numeric('matrix-pwm'),
+        step:['time','dual'].includes(mode)?numeric('matrix-step'):0,
+        pwm_step:['power','dual'].includes(mode)?numeric('matrix-pwm_step'):0});
+    if(custom)p.custom=Array.from({length:p.rows*p.columns},(_,i)=>({
+        seconds:numeric('matrix-s-'+i),pwm:numeric('matrix-p-'+i)}));
+    return p;
+}
+function customEditors(){
+    const count=Number(mf('rows').value)*Number(mf('columns').value);
+    if(!Number.isInteger(count)||count<1||count>16)return;
+    const group=mf('custom');
+    while(group.children.length>count)group.lastElementChild.remove();
+    while(group.children.length<count){
+        const i=group.children.length,row=document.createElement('div');
+        row.className='row';row.append('#'+(i+1));
+        for(const [key,title,high,step] of [['s','秒',600,'any'],['p','PWM',1023,1]]){
+            const label=document.createElement('label'),input=document.createElement('input');
+            label.textContent=title;input.type='number';input.required=true;input.id='matrix-'+key+'-'+i;
+            input.min=key==='p'?1:0.1;input.max=high;input.step=step;
+            const cell=previewMeta?.plan?.cells[i];
+            input.value=key==='p'?(cell?.pwm??mf('pwm').value):(cell?Number(cell.seconds.toFixed(4)):Number(mf('first').value)+i*Number(mf('step').value));
+            input.addEventListener('input',invalidate);label.append(input);row.append(label);
+        }
+        group.append(row);
+    }
+}
 function syncMatrix(){
-    const locked=busy||submitting||settingsPending||visionPending||matrixPending||!connected||Boolean(gesture)||Boolean(calibrationWizard)||otaLocked();
-    for(const k of matrixFields)el('matrix-'+k).disabled=locked;
-    el('matrix-preview-button').disabled=locked;el('matrix-start').disabled=locked||!matrixPreview;
-    el('matrix-stop').disabled=!matrixActive;
+    const active=el('source').value==='matrix';
+    const locked=busy||submitting||settingsPending||visionPending||!connected||Boolean(gesture)||Boolean(calibrationWizard)||otaLocked();
+    const frozen=Boolean(visionPhoto&&el('vision-lock').checked);
+    mf('labels').hidden=!active||!fresh()||!mf('numbers').checked;
+    if(!active)return;
+    for(const k of matrixFields)mf(k).disabled=locked||frozen;
+    for(const input of mf('custom').querySelectorAll('input'))input.disabled=locked||frozen;
+    const mode=mf('mode').value,shape=mf('shape').value;
+    mf('line-field').hidden=['solid','ellipse'].includes(shape);
+    mf('hint').textContent=(shape==='resolution'?'横竖各三组线对，线宽为基础值的 1、2、3 倍。':'')+'单格尺寸为缩放前的值。用画布上方的宽高和 X/Y 调整整组，矩阵须完整留在画布内。';
+    mf('custom').hidden=mode!=='custom';
+    mf('times').hidden=mf('powers').hidden=mode==='custom';
+    mf('step-field').hidden=mode==='power';mf('power-field').hidden=mode==='time';
+    if(!fresh()){mf('table').replaceChildren();mf('summary').textContent='等待更新预览';}
+    if(!fresh()||!previewMeta?.plan||locked||visionBlocked)el('start').disabled=el('covered').disabled=true;
+    for(const k of ['fit','binary','threshold','invert'])el(k).disabled=true;
+    for(const button of drawingButtons){
+        if(['fit','binary','invert'].includes(button.dataset.toggle)||frozen)button.disabled=true;
+    }
+    if(frozen)for(const k of [...editFields,...moveFields,'reset','tool-upload'])el(k).disabled=true;
+}
+function renderMatrixPlan(plan){
+    const p=plan.parameters,labels=mf('labels'),table=mf('table');
+    const angle=p.rotation*Math.PI/180,cos=Math.cos(angle),sin=Math.sin(angle);
+    labels.replaceChildren();table.replaceChildren();
+    table.style.gridTemplateColumns='repeat('+p.columns+',minmax(0,1fr))';
+    const length=(x,i)=>Number((x*matrixPitch[i]).toFixed(6));
+    const unit=matrixCalibrated?'mm':'px';
+    mf('summary').textContent=plan.cells.length+' 格 · 累计 '+Number(plan.total_seconds.toFixed(3))+' s · 单格 '+length(p.width,0)+' × '+length(p.height,1)+' '+unit+
+        (!['solid','ellipse'].includes(p.shape)?' · 线宽或点径 X '+length(p.line_x,0)+' / Y '+length(p.line_y,1)+' '+unit:'');
+    for(const c of plan.cells){
+        const x=(c.column-(p.columns+1)/2)*(p.width+p.gap)*(p.flip_x?-1:1);
+        const y=(c.row-(p.rows+1)/2)*(p.height+p.gap_y)*(p.flip_y?-1:1);
+        const label=document.createElement('span');
+        label.textContent=c.index;label.style.left=(50+(p.x+cos*x-sin*y)/25.6)+'%';
+        label.style.top=(50+(p.y+sin*x+cos*y)/14.4)+'%';labels.append(label);
+        const item=document.createElement('div'),title=document.createElement('small'),power=document.createElement('small');
+        title.textContent='#'+c.index;power.textContent='PWM '+c.pwm;
+        item.append(title,Number(c.seconds.toFixed(3))+' s',power);table.append(item);
+    }
 }
 function renderMatrixStatus(s){
-    matrixActive=Boolean(s.active&&s.matrix);
-    if(s.matrix){
-        const m=s.matrix;el('matrix-progress').hidden=false;el('matrix-progress').max=m.total;el('matrix-progress').value=m.completed;
-        el('matrix-status').textContent=`${s.phase} · 已完成 ${m.completed}/${m.total}`;
-        if(m.error)el('matrix-error').textContent=m.error;
+    const m=s.matrix;
+    mf('progress').hidden=mf('status').hidden=!m;
+    if(m){
+        mf('progress').max=m.total;mf('progress').value=m.completed;
+        mf('status').textContent=s.phase+' · 已完成 '+m.completed+'/'+m.total+(m.error?' · '+m.error:'');
     }
-    syncMatrix();
 }
-function invalidateMatrix(){matrixPreview=null;el('matrix-preview').hidden=true;el('matrix-error').textContent='';syncMatrix();}
-for(const k of matrixFields)el('matrix-'+k).addEventListener('input',invalidateMatrix);
-el('matrix-preview-button').onclick=async()=>{
-    syncMatrix();if(el('matrix-preview-button').disabled)return;
-    matrixPreview=null;matrixPending=true;syncMatrix();el('matrix-error').textContent='';
+for(const k of matrixFields)mf(k).addEventListener('input',()=>{
+    if(mf('mode').value==='custom'&&['mode','rows','columns'].includes(k))customEditors();
+    invalidate();
+});
+mf('numbers').onchange=syncMatrix;
+async function startMatrix(){
+    const shown=previewMeta.plan,photo=visionPhoto,rev=revision;
+    if(!shown||visionBlocked||el('start').disabled)return;
+    const powers=shown.cells.map(c=>c.pwm);
+    const msg=(simulation?'模拟':'执行')+shown.cells.length+' 格矩阵曝光，累计 '+Number(shown.total_seconds.toFixed(3))+' 秒，PWM '+Math.min(...powers)+'–'+Math.max(...powers)+'。'+
+        (previewMeta.vision_warning||'')+'请核对格号和位置，确认遮光与防护。关闭网页不会停止整组任务。';
+    if(!await askConfirmation(msg))return;
+    if(revision!==rev||!fresh()||previewMeta.plan!==shown||visionPhoto!==photo||visionBlocked||!el('covered').checked||el('start').disabled||busy||submitting||!connected||rendering||document.hidden)return;
+    const payload={matrix:previewPayload.matrix,confirm:true,expected_plan_hash:shown.hash};
+    if(photo)payload.vision_photo=photo;
+    submitting=true;statusEpoch++;el('covered').checked=false;buttons();
     try{
-        const result=await (await post('/api/matrix/preview',{matrix:matrixOptions()})).json();
-        matrixPreview=result.plan;el('matrix-image').src='data:image/png;base64,'+result.png;
-        el('matrix-table').textContent=result.plan.cells.map(c=>`${c.index}. 第 ${c.row} 行 / 第 ${c.column} 列  ${c.seconds.toFixed(3)} s`).join('\n')+`\n\n累计曝光 ${result.plan.total_seconds.toFixed(3)} s · PWM ${result.plan.parameters.pwm}\n耗时另含逐格初始化与传图`;
-        el('matrix-preview').hidden=false;
-    }catch(e){el('matrix-error').textContent=e.message;el('matrix-preview').hidden=true;}
-    finally{matrixPending=false;syncMatrix();}
-};
-el('matrix-start').onclick=async()=>{
-    syncMatrix();if(el('matrix-start').disabled)return;
-    const shown=matrixPreview;
-    const message=`${simulation?'模拟':'执行'} ${shown.cells.length} 格矩阵曝光，累计 ${shown.total_seconds.toFixed(3)} 秒，PWM ${shown.parameters.pwm}。${simulation?'':'请确认材料位置、遮光和 UV 防护。'}关闭网页不会停止整组任务，停止后不会续跑。开始？`;
-    if(!await askConfirmation(message))return;
-    syncMatrix();if(el('matrix-start').disabled||matrixPreview!==shown)return;
-    submitting=true;matrixPending=true;statusEpoch++;el('covered').checked=false;buttons();syncMatrix();
-    try{
-        const result=await (await post('/api/matrix/start',{matrix:matrixOptions(),expected_plan_hash:shown.hash,confirm:true})).json();
-        busy=result.active;matrixPreview=null;renderMatrixStatus(result);
-    }catch(e){el('matrix-error').textContent=e.message;}
-    finally{matrixPending=false;submitting=false;await poll();buttons();syncMatrix();}
-};
-el('matrix-stop').onclick=()=>el('stop').click();
+        const result=await (await post('/api/matrix/start',payload)).json();
+        busy=result.active;renderMatrixStatus(result);
+    }finally{submitting=false;await poll();buttons();}
+}
 // End exposure matrix controls.
 async function initialize(){drawCoordinateAxes();sourceVisibility();settingsPending=true;buttons();try{await loadSettings();applyDefaults();}catch(error){el('settings-storage').textContent=error.message;pollTimer=setInterval(poll,1000);}finally{settingsPending=false;}preview();await poll();if(location.hash==='#settings')await panelAction('network-message',readNetwork);}
 // Registration is a display layer. Only an opaque shot handle accompanies the checked PNG.
@@ -1349,7 +1507,7 @@ function syncVision(locked){
     const disabled=locked||!connected||visionPending||(typeof calibrationWizard!=='undefined'&&Boolean(calibrationWizard));
     for(const id of ['begin','toggle','refresh','save','reset','exit','again','retry','manual-frame','manual-calculate','manual-save','mode-auto','mode-manual','recheck'])el('vision-'+id).disabled=disabled;
     el('cal-auto-run').disabled=disabled;
-    for(const id of ['manual-fit','manual-check','manual-target','manual-kind','plane','limit','seconds','pwm','recheck-seconds','recheck-pwm','refine','sigma'])el('vision-'+id).disabled=visionPending;
+    for(const id of ['manual-fit','manual-check','manual-target','manual-kind','plane','limit','seconds','pwm','recheck-seconds','recheck-pwm','refine','sigma','meter'])el('vision-'+id).disabled=visionPending;
     for(const id of ['dx','dy','tolerance'])el('cal-auto-'+id).disabled=visionPending;
     el('vision-cancel').disabled=visionPending&&el('vision-running').hidden;
     if(visionPending||visionBlocked){el('start').disabled=true;el('covered').disabled=true;}
@@ -1360,12 +1518,26 @@ async function initVision(){
     let manualReady=false,manualFrame=false,manualMode=false,scaleResult=null;
     let rechecking=false;
     const undo=[];
+    function budget(){
+        const auto=v('meter').checked,refine=v('refine').checked;
+        const total=(refine?12:3)+Number(auto);
+        v('budget').textContent=(auto?'先单独投影一次棋盘测光，随后锁定相机参数。':'使用相机手动设置，未指定时用 20 ms、0 dB。')+
+            `本次${refine?'最多':''}投影 ${total} 次。UV 时间和 PWM 保持不变。`;
+        return total;
+    }
+    v('meter').onchange=v('refine').onchange=budget;
+    function showMeter(settings){
+        const line=v('meter-result');
+        line.hidden=!settings;
+        line.textContent=settings?`测光结果 · 相机曝光 ${settings.exposure_ms} ms · 增益 ${settings.gain_db} dB`:'';
+    }
     function showRadial(radial){
         v('radial').hidden=!radial;
         v('radial').textContent=radial?
             `ChArUco · ${radial.corners} 个交点 · ${radial.k1===0?'改善不显著，保留原几何':'已去畸变'} · k₁ = ${radial.k1.toFixed(5)}\n棋盘拟合 RMS ${radial.before_px.toFixed(3)} → ${radial.after_px.toFixed(3)} 相机 px`:'';
     }
     function showTransform(record,draft=false){
+        showMeter(step===1||step===2?null:record?.metered_camera);
         showRadial(step===1||step===2?null:record?.radial);
         const quality=record?.precision,refinement=record?.refinement;
         v('quality').hidden=!quality||step===1||step===2;
@@ -1428,7 +1600,8 @@ async function initVision(){
     }
     function setStep(next){
         step=next;
-        if(step===1||step===2){v('quality').hidden=true;showRadial(null);}
+        if(step===1)budget();
+        if(step===1||step===2){showMeter(null);v('quality').hidden=true;showRadial(null);}
         v('wizard').hidden=!step;v('saved').hidden=!!step;v('editor').hidden=!step;
         v('summary').hidden=!!step;
         if(step<3){v('data').hidden=!!step||!saved?.matrix;v('data').open=false;}
@@ -1634,16 +1807,17 @@ async function initVision(){
         if(step!==1||visionPending||busy||!connected||submitting||document.hidden)return;
         v('error').textContent='';
         const params={plane:v('plane').value.trim(),tolerance:v('limit').valueAsNumber,refine:v('refine').checked};
-        const limit=params.refine?12:3;
+        params.auto_meter=v('meter').checked;
+        const limit=budget();
         const before=epoch;
         try{
             if(!params.plane||!(params.tolerance>=.01&&params.tolerance<=10))throw Error('请填写工作面及 0.01–10 px 的误差上限');
             if(params.refine){params.sigma_camera_px=v('sigma').valueAsNumber;if(!(params.sigma_camera_px>=.01&&params.sigma_camera_px<=2))throw Error('请填写 0.01–2 相机 px 的定位噪声假设');}
-            if(el('cam-manual').checked)params.manual=manualCameraSettings();
+            if(!params.auto_meter&&el('cam-manual').checked)params.manual=manualCameraSettings();
             if(!simulation){
                 params.seconds=v('seconds').valueAsNumber;params.pwm=v('pwm').valueAsNumber;
                 if(!(params.seconds>=.1&&params.seconds<=3&&params.pwm>=1&&params.pwm<=1023&&Number.isInteger(params.pwm)))throw Error('请填写单轮投影时间（0.1–3 秒）和 PWM（1–1023 整数）');
-                params.confirm_uv=await askConfirmation(`将自动投影${params.refine?'最多':''} ${limit} 次，每次 ${params.seconds} 秒，PWM ${params.pwm}，累计投影最多 ${limit*params.seconds} 秒，并传送标定照片。请确认白纸已放好、感光材料已移除、UV 防护罩已关闭。现在开始？`);
+                params.confirm_uv=await askConfirmation(`将自动投影${params.refine?'最多':''} ${limit} 次，每次 ${params.seconds} 秒，PWM ${params.pwm}，累计投影最多 ${Number((limit*params.seconds).toFixed(4))} 秒。${params.auto_meter?'含首次棋盘测光 1 次，随后锁定相机曝光和增益。':''}将传送标定照片。请确认白纸已放好、感光材料已移除、UV 防护罩已关闭。现在开始？`);
                 if(!params.confirm_uv||before!==epoch||location.hash!=='#settings')return;
             }
         }catch(e){v('error').textContent=e.message;return;}
@@ -1651,12 +1825,16 @@ async function initVision(){
         exit();setStep(2);v('progress').max=limit;v('iteration-status').textContent='';
         await task(async check=>{
             const counts=[];
-            let stage='codes',finished=false;
-            const labels={'codes':names[0],'squares':names[1],'crosses':'初步独立验证','refine-fit':'精修采样与拟合','refine-check':'精修独立验证','final-check':'最终独立采集验证'};
+            let stage=params.auto_meter?'meter':'codes',finished=false;
+            const labels={'meter':'棋盘测光与相机曝光、增益调整','codes':names[0],'squares':names[1],'crosses':'初步独立验证','refine-fit':'精修采样与拟合','refine-check':'精修独立验证','final-check':'最终独立采集验证'};
             for(let i=0;i<limit;i++){
                 check();v('round').textContent=`第 ${i+1}/${limit} ${params.refine?'次投影':'轮'} · ${labels[stage]}…`;
                 v('time').textContent='';
                 const r=await call(stage,params);check();
+                if(stage==='meter'){
+                    if(r.next!=='codes'||!Number.isFinite(r.camera_settings?.exposure_ms)||!Number.isFinite(r.camera_settings?.gain_db))throw Error('测光未完成，已停止标定');
+                    showMeter(r.camera_settings);
+                }
                 if(stage==='codes')showRadial(r.radial);
                 if(r.progress){const p=r.progress,last=p.trace.at(-1);v('iteration-status').textContent=`精修 ${p.iteration}/${p.max_iterations}${p.adaptive?' · '+(r.next==='refine-fit'?'下轮方块 ':'本轮方块 ')+p.square_px+' px':''}${Number.isFinite(last?.rms_px)?' · 候选 RMS '+last.rms_px.toFixed(3)+' px':''}${p.stop_reason?' · '+p.stop_reason:''}`;}
                 v('sample').src='data:image/jpeg;base64,'+r.jpeg;v('sample').hidden=false;
@@ -1664,7 +1842,8 @@ async function initVision(){
                     await v('sample').decode();check();
                     await holdSimulatedFrame(i,limit);check();
                 }else v('progress').value=i+1;
-                if(i<3)counts.push(r.count+[' 个编码',' 个方块',' 个十字'][i]);
+                const index=stages.indexOf(stage);
+                if(index>=0)counts.push(r.count+[' 个编码',' 个方块',' 个十字'][index]);
                 if(r.next==='save'||(!params.refine&&stage==='crosses')){
                     finished=true;v('progress').max=v('progress').value=i+1;
                     setStep(3);showTransform(r.record,true);
@@ -1673,8 +1852,8 @@ async function initVision(){
                     v('counts').textContent=counts.join(' · ');
                     break;
                 }
-                stage=r.next||(!params.refine?stages[i+1]:null);
-                if(!Object.hasOwn(labels,stage))throw Error('标定流程不匹配，请刷新页面并更新服务');
+                stage=r.next||(!params.refine?stages[index+1]:null);
+                if(stage==='meter'||!Object.hasOwn(labels,stage))throw Error('标定流程不匹配，请刷新页面并更新服务');
             }
             if(!finished)throw Error('已达到投影次数上限，未获得最终验证结果');
             setStep(3);
@@ -1700,7 +1879,8 @@ async function initVision(){
             v('border').setAttribute('d',border);v('shade').setAttribute('d','M0 0H2560V1440H0Z '+border);
             visionPhoto=r.photo;visionBlocked='正在更新预览';v('bar').hidden=false;v('lock').checked=false;
             v('toggle').setAttribute('aria-pressed','true');layers(true);
-            v('info').textContent=`${saved.plane}${saved.radial?.k1?' · 已去畸变':''} · 方向键移动 1 px · Shift 10 px · 青框为已验证区域`;
+            const keys=typeof matrixCalibrated!=='undefined'&&matrixCalibrated?'方向键微调 X '+Number(matrixPitch[0].toFixed(5))+' / Y '+Number(matrixPitch[1].toFixed(5))+' mm · Shift ×10':'方向键移动 1 px · Shift 10 px';
+            v('info').textContent=`${saved.plane}${saved.radial?.k1?' · 已去畸变':''} · ${keys} · 青框为已验证区域`;
             clearTimeout(expiry);expiry=setTimeout(()=>{
                 visionBlocked=v('message').textContent='照片已过期，请重拍';el('covered').checked=false;buttons();
             },600000);

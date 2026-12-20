@@ -12,7 +12,7 @@ import time
 
 from PIL import Image
 from image_preview import render_image, verify_preview
-from app_settings import Settings, SimulatedNetwork
+from app_settings import MAX_EXPOSURE_SECONDS, Settings, SimulatedNetwork
 from simulated_ota import SimulatedOTA
 from exposure_history import ExposureHistory, history_response, StorageError
 from machine_status import MachineStatus
@@ -125,8 +125,8 @@ class Simulation:
         if kind == 'exposure':
             seconds = float(payload.get('seconds', 10))
             pwm_value = float(payload.get('pwm', 100))
-            if not math.isfinite(seconds) or not 0.1 <= seconds <= 120:
-                raise ValueError('曝光时间必须为 0.1–120 秒')
+            if not math.isfinite(seconds) or not 0.1 <= seconds <= MAX_EXPOSURE_SECONDS:
+                raise ValueError(f'曝光时间必须为 0.1–{MAX_EXPOSURE_SECONDS} 秒')
             if not math.isfinite(pwm_value) or not pwm_value.is_integer() or not 0 <= pwm_value <= 1023:
                 raise ValueError('PWM 必须为 0–1023 的整数')
             image, meta = render_image(payload)
@@ -171,7 +171,7 @@ class Simulation:
     def start_matrix(self, payload):
         if self.status()['active'] or self.history.active_id:
             raise RuntimeError('请先等待当前任务和历史保存完成')
-        specification = confirmed_plan(payload)
+        specification = confirmed_plan(payload, self.vision, calibration=self.calibration)
         self.recording = MatrixJob(specification,
             lambda image, job: SimulatedProjection(job['seconds'], self.PREPARE+self.TRANSFER, self.CLEANUP),
             self.history, self.calibration, simulation=True)
@@ -332,7 +332,7 @@ class Handler(BaseHTTPRequestHandler):
                         result = self.server.network.connect(payload)
                     self.send(200, result)
                 elif self.path == '/api/matrix/preview':
-                    self.send(200, preview_plan(payload))
+                    self.send(200, preview_plan(payload, sim.vision, calibration=self.server.settings.public()['calibration']))
                 elif self.path == '/api/matrix/start':
                     sim.calibration = self.server.settings.public()['calibration']
                     self.send(200, sim.start_matrix(payload))

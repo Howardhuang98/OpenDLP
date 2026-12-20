@@ -8,7 +8,27 @@ from unittest.mock import Mock, patch
 from PIL import Image
 from camera_session import CameraSession
 from simulated_camera import SimulatedCamera
-from vision_alignment import VisionAlignment, STAGES
+from vision_alignment import VisionAlignment, STAGES, meter_camera
+
+
+class MeterTests(unittest.TestCase):
+    def test_brightness_gain_limits_and_no_signal(self):
+        def read(level, ambient=0, seconds=1):
+            return meter_camera(Image.new('L', (1280, 1024), level),
+                                Image.new('L', (1280, 1024), ambient), seconds)
+        self.assertEqual(read(170), dict(exposure_ms=20, gain_db=0))
+        self.assertEqual(read(85), dict(exposure_ms=40, gain_db=0))
+        self.assertEqual(read(255)['exposure_ms'], 5)
+        dim = read(8)
+        self.assertEqual(dim['exposure_ms'], 200)
+        self.assertTrue(0 < dim['gain_db'] <= 16)
+        self.assertEqual(read(20, seconds=.1)['exposure_ms'], 35)
+        with self.assertRaisesRegex(ValueError, '过暗'):
+            read(3, seconds=.1)
+        with self.assertRaisesRegex(ValueError, '环境光'):
+            read(225, ambient=220)
+        with self.assertRaisesRegex(ValueError, '未测到'):
+            read(10, ambient=10)
 
 try:
     import vision_geometry as g
@@ -248,6 +268,53 @@ class VisionTests(unittest.TestCase):
             self.assertEqual(args.args[2][1:3], (1, 42))
         self.assertEqual(result['record']['precision']['sigma_camera_px'], .2)
         self.assertFalse(self.act('save')['saved']['simulation'])
+
+    def test_meter_once_and_freeze_camera_and_uv_until_save(self):
+        def fake(target, manual, opts, owned):
+            frame, dark = g.synthetic(target), g.synthetic()
+            if opts[0] == 'meter':
+                frame, dark = frame.point(lambda v:v/24), dark.point(lambda v:v/24)
+            return frame, 'fixed', dark
+        capture = Mock(side_effect=fake)
+        self.vision = VisionAlignment(self.path, acquire=capture)
+        params = dict(auto_meter=True, confirm_uv=True, seconds=1, pwm=45, refine=True)
+        with self.assertRaisesRegex(ValueError, '按顺序'):
+            self.act('codes', **params)
+        result = self.act('meter', **params)
+        settings = result['camera_settings']
+        self.assertGreater(settings['gain_db'], 0)
+        self.assertEqual(capture.call_args.args[1], dict(exposure_ms=20, gain_db=0))
+        self.assertEqual(capture.call_args.args[2], ('meter', 1, 45, None))
+        with self.assertRaisesRegex(ValueError, '已使用'):
+            self.act('meter', **params)
+        while result['next'] != 'save':
+            self.assertLess(capture.call_count, 13)
+            result = self.act(result['next'], **params)
+            self.assertEqual(capture.call_args.args[1], settings)
+            self.assertEqual(capture.call_args.args[2][1:], (1, 45, 'fixed'))
+            self.assertEqual(result['progress']['projections'], capture.call_count)
+            self.assertEqual(result['progress']['max_projections'], 13)
+        saved = self.act('save')['saved']
+        self.assertEqual(saved['metered_camera'], settings)
+        self.assertEqual(saved, VisionAlignment(self.path).status()['saved'])
+
+    def test_meter_rejects_missing_consent_and_parameter_changes(self):
+        capture = Mock(side_effect=lambda target, *_: (g.synthetic(target), 'fixed', g.synthetic()))
+        self.vision = VisionAlignment(acquire=capture)
+        params = dict(auto_meter=True, confirm_uv=True, seconds=1, pwm=40)
+        with self.assertRaisesRegex(ValueError, '确认'):
+            self.act('meter', **dict(params, confirm_uv=False))
+        capture.assert_not_called()
+        for change in (dict(pwm=41), dict(seconds=2), dict(refine=True),
+                       dict(manual=dict(exposure_ms=1, gain_db=0))):
+            self.camera.revoke()
+            self.session = self.camera.dispatch('/api/camera/session', dict(action='open', confirm=True, share=True),
+                                                lambda: False, 'client')['session']
+            self.act('meter', **params)
+            with self.assertRaisesRegex(ValueError, '参数已改变'):
+                self.act('codes', **dict(params, **change))
+            self.assertIsNone(self.vision.draft)
+        self.assertEqual(capture.call_count, 4)
 
     def test_perspective_precision_jacobian_matches_finite_difference(self):
         h = g.np.asarray([[.7,.04,30],[.02,.8,20],[.0001,.00008,1.]])

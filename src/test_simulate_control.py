@@ -231,13 +231,13 @@ class SimulationTests(unittest.TestCase):
         self.assertTrue(self.request('/api/diagnose', {})['active'])
 
     def test_frame_rounding_and_boundaries(self):
-        for seconds, pwm in ((0.1, 0), (120, 1023), (0.125, 100)):
+        for seconds, pwm in ((0.1, 0), (600, 1023), (0.125, 100)):
             status = self.request('/api/start', {'seconds': seconds, 'pwm': pwm})
             self.assertEqual(status['seconds'], round(seconds * 60) / 60)
             self.request('/api/stop', {})
 
     def test_invalid_parameters_do_not_start(self):
-        for payload in ({'seconds': 0}, {'seconds': 121}, {'seconds': 'nan'},
+        for payload in ({'seconds': 0}, {'seconds': 600.1}, {'seconds': 'nan'},
                         {'seconds': 'inf'}, {'seconds': None}, {'pwm': -1},
                         {'pwm': 1024}, {'pwm': 1.5}, {'pwm': 'nan'}, {'pwm': None}):
             with self.subTest(payload=payload):

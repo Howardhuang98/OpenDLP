@@ -18,7 +18,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from PIL import Image
 from image_preview import get_image, pattern, render_image, verify_preview
-from app_settings import Settings
+from app_settings import MAX_EXPOSURE_SECONDS, Settings
 from network_settings import SavedWifi
 from network_preferences import NetworkPreferences
 from ota_update import Updater, installed_version
@@ -147,7 +147,7 @@ def vision_acquire(target, manual, options, owned):
             return bool(owned())
     try:
         # Observe the previous capture's thermal cooldown before a new dark frame.
-        if options and options[0] != 'codes':
+        if options and (options[0] != 'codes' or options[3]):
             delay = worker.next_frame - time.monotonic()
             if 0 < delay <= 1:
                 time.sleep(delay)
@@ -410,7 +410,7 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError('实机自动对位曝光尚未通过验收')
             options = None
             recording = None
-            if self.path in ('/api/start', '/api/preview') and 'vision_photo' in payload:
+            if self.path in ('/api/start', '/api/preview', '/api/matrix/preview', '/api/matrix/start') and 'vision_photo' in payload:
                 camera_access(self)
             if self.path == '/api/start' and 'observe' in payload:
                 camera_access(self)
@@ -472,7 +472,7 @@ class Handler(BaseHTTPRequestHandler):
                     self.send(200,output.getvalue(),'image/png', image_meta=meta)
                     return
                 if self.path == '/api/matrix/preview':
-                    self.send(200, preview_plan(payload))
+                    self.send(200, preview_plan(payload, vision, self.client_address[0], settings.public()['calibration']))
                     return
                 if self.path not in ('/api/start', '/api/diagnose', '/api/matrix/start'):
                     self.send(404,{'error':'Not found'})
@@ -487,7 +487,7 @@ class Handler(BaseHTTPRequestHandler):
                     self.send(409, {'error': '网络开关设置尚未应用，请先在设置页确认网络状态'})
                     return
                 if self.path == '/api/matrix/start':
-                    launch_matrix(confirmed_plan(payload))
+                    launch_matrix(confirmed_plan(payload, vision, self.client_address[0], settings.public()['calibration']))
                     self.send(200, status())
                     return
                 if self.path == '/api/diagnose':
@@ -507,8 +507,8 @@ class Handler(BaseHTTPRequestHandler):
                     return
                 seconds = float(payload.get('seconds',10))
                 pwm = int(payload.get('pwm',100))
-                if not math.isfinite(seconds) or not 0.1 <= seconds <= 120:
-                    raise ValueError('曝光时间必须为 0.1–120 秒')
+                if not math.isfinite(seconds) or not 0.1 <= seconds <= MAX_EXPOSURE_SECONDS:
+                    raise ValueError(f'曝光时间必须为 0.1–{MAX_EXPOSURE_SECONDS} 秒')
                 if not 0 <= pwm <= 1023:
                     raise ValueError('PWM 必须为 0–1023')
                 image, meta = render_image(payload)

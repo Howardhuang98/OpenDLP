@@ -32,6 +32,14 @@ class Camera:
 
 
 class RecordingSettingsTests(unittest.TestCase):
+    def test_long_recording_covers_full_window_within_frame_budget(self):
+        for window in (200, 10 + 30 + 600 + 65):
+            recorder = FrameRecorder(Camera(), '.', None, window)
+            self.assertLessEqual(1 + int(window / recorder.interval), 600)
+            self.assertGreaterEqual(recorder.interval, .5)
+            if window == 200:
+                self.assertEqual(recorder.interval, .5)
+
     def test_old_preferences_load_with_five_second_defaults(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder)/'settings.json'
