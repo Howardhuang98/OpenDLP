@@ -1,6 +1,6 @@
 **OpenDLP**
 
-- [首页与版本范围](Home)
+- [首页与版本选择](Home)
 - [本机预览](Quick-Start)
 - [部署到树莓派](Deployment)
 - [投影与图案](Projection)

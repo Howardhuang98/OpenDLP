@@ -30,7 +30,7 @@ python src/simulate_control.py --port 8082
 
 视觉识别另需 NumPy 和带 ArUco 的 OpenCV。独立 Python 环境缺少依赖时执行 `python -m pip install numpy opencv-contrib-python-headless`；已有 `cv2.aruco` 时不必再装另一种 OpenCV。
 
-在视觉对位点开始标定，确认准备白纸，等待三轮自动执行。模拟每轮停留 5 秒并显示进度，保存结果后到投影页拍摄合成工件照片，即可练习定位。
+在视觉对位点开始标定，按提示模拟白纸标定，默认会在三轮基础标定后继续精修。模拟每轮停留 5 秒并显示进度，保存结果后到投影页拍摄合成工件照片，即可练习定位。
 
 模拟录像需 PATH 中可用的 FFmpeg/libx264，用 `ffmpeg -version` 与 `ffmpeg -encoders` 检查。勾选「保存曝光视频」后执行模拟曝光，再到历史详情播放 MP4。视频使用合成帧，不访问电脑摄像头。
 

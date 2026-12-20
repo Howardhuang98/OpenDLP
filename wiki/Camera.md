@@ -1,12 +1,12 @@
 # 相机与录像
 
-v0.4 支持工业相机预览、工件拍照对位和曝光录像。当前适配海康机器人 MV-CU013-A0UC；其他相机需另行适配与验证。
+当前适配海康机器人 MV-CU013-A0UC；其他相机需另行适配与验证。
 
 ## 先准备什么
 
-普通投影不需要相机。实机使用相机需 USB 数据连接、Aravis 0.8、GI、系统 Python、NumPy、Pillow 和服务用户的 USB 权限。视觉识别另需带 ArUco 的 OpenCV；录像另需 FFmpeg/libx264。
+普通投影不需要相机。实机使用相机需 USB 数据连接、Aravis 0.8、GI、系统 Python、NumPy、Pillow 和服务用户的 USB 权限。视觉识别另需支持 ChArUco 的 OpenCV；录像另需 FFmpeg/libx264。
 
-默认只允许本机访问相机。局域网访问由管理员在 `control_data/camera-lan.txt` 配置一个可信私有子网，或使用 SSH 本地转发。真实三轮 UV 标定还需显式开启 `DLP_ALLOW_VISION=1`。具体安装与访问步骤见[相机部署说明](https://github.com/Howardhuang98/OpenDLP/blob/v0.4/docs/camera.md#连接)。
+默认只允许本机访问相机。局域网访问由管理员在 `control_data/camera-lan.txt` 配置一个可信私有子网，或使用 SSH 本地转发。实机 UV 标定还需显式开启 `DLP_ALLOW_VISION=1`。具体安装与访问步骤见[相机部署说明](https://github.com/Howardhuang98/OpenDLP/blob/main/docs/camera.md#连接)。
 
 ## 三种采集模式
 

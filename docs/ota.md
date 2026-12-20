@@ -1,18 +1,14 @@
 # GitHub OTA 更新
 
-项目现名 OpenDLP。为保留更新包格式兼容性，附件继续使用 `wise-dlp-update.zip` / `.sha256`，清单中的 `software` 保留协议值 `WISE DLP`；`wise-dlp-ota.service` 和状态路径也不改名。用户界面名称与这些兼容标识相互独立。服务模板的旧 Description 同样保留，避免仅显示名称变化就触发系统组件基线不匹配。
+在「设置 → 固件更新」点击「检查更新」，核对版本后确认安装。此操作只更新 OpenDLP 应用。DLP／FPGA 固件、系统依赖和热点组件需要分别维护。
 
-**仓库更名迁移：**原仓库 `Howardhuang98/elegoo-mars-4-dlp-controller` 已改为 `Howardhuang98/OpenDLP`。旧版 v0.2 更新器严格匹配原仓库附件地址，即使请求成功跳转也会拒绝新路径。已经安装旧版的设备须按部署教程，通过 SSH 安装更名后的当前源码校验包；仅重新安装原 v0.2 Release 附件不会迁移更新源。迁移后可检查新仓库的正式 Release，更新包完整性与来源校验不放宽。
-
-设置 → 固件更新 → **检查更新** → **安装更新** → 确认。此入口更新 OpenDLP 应用，不刷写 DLP/FPGA 固件。树莓派需能访问 GitHub，客户端只负责操作网页。不会自动安装，也不会定时查询。模拟模式只有内存演示，不连接 GitHub 或重启电脑。
-
-v0.4 提供正式更新附件。录像需 FFmpeg/libx264，视觉识别需 NumPy 和带 ArUco 的 OpenCV，实机相机还需 Aravis/GI 与 USB 权限；这些依赖不会由 OTA 安装。启用前按[相机说明](camera.md)核对。已迁移到 OpenDLP 更新源且系统组件基线匹配的设备可安装；旧 v0.2 按上面的 SSH 迁移流程处理。
-
-固定来源是 `Howardhuang98/OpenDLP` 的公开正式 Release，不跟踪开发分支、不接受自填仓库／下载地址、不需要 GitHub 密钥。没有 Release 时显示“仓库尚无正式发布”。仅支持 `v0.1`、`v0.2.0` 这样的数字版本，拒绝同版本覆盖、降级和预发行版。
+- 树莓派从 [GitHub 正式发布页](https://github.com/Howardhuang98/OpenDLP/releases)获取版本和附件。只有版本号更高且系统组件匹配时才能安装。
+- 首次安装、更新 `main` 源码、更新源或系统组件不匹配时，使用 [SSH 部署](../deploy/README.md)。
+- 相机和录像需要单独[安装依赖](../deploy/README.md#相机与录像)。模拟模式只演示更新流程。
 
 ## 首次部署与启用
 
-必须先通过 [AI + SSH 部署流程](../deploy/AI_DEPLOY.md) 安装这版代码。`wise_deploy.py` 会在 `~/dlp-test/ota-system.json` 记录服务／热点组件的基线。仅复制网页、直接拉取源码或手工建立基线不等于完成部署。
+通过 SSH 安装时，`wise_deploy.py` 会在 `~/dlp-test/ota-system.json` 记录服务／热点组件的基线。仅复制网页、直接拉取源码或手工建立基线不等于完成部署。
 
 以原普通服务用户运行，标准位置为 `~/dlp-test`，用户服务 `dlp-control.service`，HTTP 80。需要已有的 `systemd-run --user` 和持续运行的用户服务管理器，不需要新增 sudo、root 或 polkit 权限。
 
@@ -49,7 +45,7 @@ systemctl --user restart dlp-control.service
 
 健康检查只代表网页服务启动，不证明光学／硬件就绪。不自动曝光、不运行硬件自检、不重启树莓派、不安装 Python／系统依赖。更改用户服务模板、系统热点脚本／服务／安装脚本的 Release 会被拒绝，要求 SSH 部署。依赖、操作系统、设备权限变化也必须走 SSH 部署和现场验收。
 
-更新占用的维护锁与 SSH 部署锁互斥。请不要同时手动执行硬件程序或改变文件。更新不会自动删除备份；空间不足会拒绝安装。已安装版本与 Release 相同（例如都是 v0.2）时，即使代码有变化也不视为可升级版本。
+OTA 和 SSH 部署共用维护锁。更新期间不要手动运行硬件程序或替换文件。请为备份预留空间，工具不会自动清理旧备份。
 
 ## 制作并发布后续版本（维护者）
 
@@ -66,7 +62,7 @@ python deploy/prepare_release.py --output-dir .temp/ota-v0.5
 gh release create v0.5 .temp/ota-v0.5/wise-dlp-update.zip .temp/ota-v0.5/wise-dlp-update.zip.sha256 --repo Howardhuang98/OpenDLP --verify-tag --title "OpenDLP v0.5" --notes "已审核的版本说明"
 ```
 
-上述 v0.5 仅为后续发布模板，不表示已经发布或承诺该版本；制作更新包不会自动执行发布。不要使用 GitHub 自动生成的 Source code ZIP 代替更新附件；它没有本项目的部署清单。不要重新上传相同标签的不同内容。`main` 分支的部署文档可以继续修订，已发布标签和附件保持对应原提交，不随文档修订重打包。
+每个版本的标签、源码和附件应一致。已发布版本如需修改，递增版本号后重新构建。
 
 ## 失败、断电与 SSH 恢复
 

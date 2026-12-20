@@ -1,4 +1,4 @@
-# v0.2 热点使用与维护
+# 热点使用与维护
 
 热点程序通过虚拟接口 `ap0` 提供 `DLP-Control`，`wlan0` 连接上游 Wi-Fi。两者初始默认开启，现有客户端配置保留；未设置默认网络时沿用原自动连接策略。网页可分别开关两种功能、选择默认 Wi-Fi，详见 [网络设置](calibration-settings.md#wi-fi)。它依赖无线设备支持 managed + AP 并发；目前脚本按同一信道运行，不假定所有网卡都支持。
 
@@ -19,7 +19,7 @@ sudo bash "$HOME/dlp-test/network/install-hotspot.sh"
 
 安装程序创建 `dlp-concurrent-ap` 连接配置，安装 `/usr/local/lib/dlp-hotspot.py` 和 `/etc/systemd/system/dlp-hotspot.service`，然后启用系统服务。已存在同名热点配置时，安装脚本会停止，避免覆盖。
 
-已有 SD 卡已安装热点，无需重复执行首次安装。网页程序更新也不意味着系统中安装的热点脚本已更新。
+已有热点时跳过首次安装。更新热点脚本需通过 SSH 部署。
 
 当前网页使用 HTTP 80，热点空闲检查也使用 80。从旧版 8080 升级必须通过 [统一部署流程](../deploy/README.md) 同步更新系统热点脚本、authbind 授权和网页用户服务；新旧端口混用会导致状态查询失败，网络调整暂停。
 
@@ -41,7 +41,7 @@ sudo bash "$HOME/dlp-test/network/install-hotspot.sh"
 - 单无线设备共享带宽，漫游、信道切换或驱动限制可能造成热点断开。
 - 开关与默认网络需要新版热点服务；新增网络／搜索还需要一次性启用网页联网及相应 NetworkManager 权限，不自动授予。
 
-v0.2 发布前未连接实机。重启后的启动、客户端获取地址、上游 Wi-Fi 变化及图像传输时的网络表现，需要回实验室验证。
+配置后，分别从热点和上游 Wi-Fi 打开网页，确认客户端能获取地址且页面能加载。
 
 ## 排查
 
