@@ -4,6 +4,12 @@
 
 ## 已收集
 
+### M3 安装孔
+
+工程的 `MountingHole` 库优先于同名全局库，已从 KiCad 10.0.7 官方库补入 `MountingHole:MountingHole_3.2mm_M3`。它是直径 3.2 mm 的非金属化通孔，无接地焊盘。原有 M2.5 封装保留。
+
+在 PCB 编辑器按 `A`，搜索 `MountingHole_3.2mm_M3`。若已打开的工程仍只显示 M2.5，保存设计后关闭并重新打开工程。通过原理图添加时，先放置 `Mechanical:MountingHole` 符号，再为它分配上述封装。
+
 ### 新增 USB-A 符号
 
 项目的 `Connector` 库会覆盖同名全局库，原精简库不含 USB 接口。现已从本机 KiCad 10 官方库补入 `Connector:USB_A`，保留既有符号不变，使用上文所述 KiCad 库许可。该符号包含 1/VBUS、2/D−、3/D+、4/GND 和 5/Shield。

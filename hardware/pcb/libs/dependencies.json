@@ -84,6 +84,13 @@
     },
     {
       "kind": "footprint",
+      "identifier": "MountingHole:MountingHole_3.2mm_M3",
+      "source": "Installed KiCad 10.0.7 footprints/MountingHole.pretty/MountingHole_3.2mm_M3.kicad_mod",
+      "path": "libs/footprints/MountingHole.pretty/MountingHole_3.2mm_M3.kicad_mod",
+      "sha256": "b83ec84428449465df3b459f1bc24b285045c812102a2052b1b7ce0f67e018f2"
+    },
+    {
+      "kind": "footprint",
       "identifier": "Resistor_SMD:R_1206_3216Metric_Pad1.30x1.75mm_HandSolder",
       "source": "PCB-v1.kicad_pcb/R2",
       "path": "libs/footprints/Resistor_SMD.pretty/R_1206_3216Metric_Pad1.30x1.75mm_HandSolder.kicad_mod",
