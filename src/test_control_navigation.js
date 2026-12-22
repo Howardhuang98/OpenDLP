@@ -32,6 +32,20 @@ function setup(hash = '', simulation = true) {
 }
 
 test('complete inline script parses', () => new vm.Script(script));
+test('direct file opens show simulator instructions without starting API requests', () => {
+    const help = {hidden:true};
+    let visible;
+    const document = {
+        documentElement:{dataset:{mode:'hardware'}}, querySelectorAll:()=>[],
+        getElementById:id=>id==='file-help'?help:null,
+        body:{replaceChildren:node=>{visible=node;}},
+    };
+    vm.runInNewContext(script, {document,location:{protocol:'file:'}});
+    assert.equal(visible, help);
+    assert.equal(help.hidden, false);
+    assert.ok(html.includes('href="http://127.0.0.1:8081/"'));
+    assert.ok(html.includes('python3 src/simulate_control.py'));
+});
 test('direct settings link selects only settings; unknown fragments default to projection', () => {
     const {context, el, events} = setup('#settings');
     assert.equal(el('projection-page').hidden, true);

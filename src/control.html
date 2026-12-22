@@ -72,6 +72,12 @@ input,select,button{border:1px solid #424446;border-radius:4px;background:#22242
 @media(max-width:1100px){body{padding:0 18px 18px}.workspace{grid-template-columns:minmax(0,1fr) 224px;gap:0 20px}.inspector{padding-left:18px}.tool-group{padding:0 6px}.icon-button,.tool-group .icon-button,.gesture-bar .icon-button{width:32px;min-width:32px}.pattern-palette{grid-template-columns:repeat(2,minmax(0,1fr))}.preview-state{max-width:55%;text-align:right}}
 @media(max-width:800px){.workspace{grid-template-columns:minmax(0,1fr)}.inspector{border:0;border-top:1px solid var(--line);padding:20px 0 0;margin-top:24px}.exposure-panel>.row,.exposure-panel .actions{grid-template-columns:1fr 1fr}.diagnostic{padding:16px 0 0}.settings-layout{grid-template-columns:1fr;gap:24px}.network-panel{grid-column:auto;grid-row:auto}.page-bar{gap:20px;flex-wrap:nowrap}.page-nav{gap:20px}.task-controls{gap:8px}.task-controls button{font-size:11px;padding:7px}.gesture-bar{top:auto}.drawing-tools{gap:6px 0}.tool-group{border-right:1px solid var(--line)}.canvas-title small{font-size:10px}}
 @media(max-width:480px){body{padding:0 12px 16px}.page-bar{height:54px;margin-bottom:12px;gap:16px}.brand small{display:none}.page-nav{gap:14px}.page-nav a{font-size:12px}.task-controls .badge{font-size:10px}.task-controls button{padding:6px}.drawing-tools{top:54px}.canvas-title{align-items:flex-start}.canvas-title h2{font-size:13px;gap:8px}.preview-state{font-size:10px}.icon-button,.tool-group .icon-button,.gesture-bar .icon-button{height:36px;width:36px;min-width:36px}.tool-group{padding:0 5px}.gesture-bar{padding:0 5px}.coordinate-frame{grid-template-columns:32px minmax(0,1fr)}.coordinate-end{display:none}.readout{gap:6px}.tool-options{padding:12px}.settings-layout .row{gap:10px}.simulation-notice{font-size:10px}}
+/* Pattern library */
+.tool-group .icon-button:is([data-options=source],[data-options=library]){width:auto;gap:5px;font-size:12px}
+.device-patterns{grid-template-columns:repeat(auto-fill,minmax(min(210px,100%),1fr));margin-bottom:0}
+.device-patterns button{flex-direction:column;justify-content:center}
+.device-patterns svg{width:100%;height:80px;color:#d5dddf}
+.device-patterns small{font-size:11px;color:#b8bdc1}
 .network-switch{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:16px 0;border-bottom:1px solid var(--line)}
 .network-switch label{margin:0;font-size:14px}.network-switch p{margin:4px 0 0}.network-switch input[role=switch]{appearance:none;width:38px;height:22px;padding:0;margin:0;flex-shrink:0;border-radius:20px;background:#343434;border:1px solid #666;cursor:pointer;position:relative}.network-switch input[role=switch]:before{content:'';position:absolute;top:3px;left:3px;width:14px;height:14px;background:#ccc;border-radius:50%}.network-switch input[role=switch]:checked{background:#e0e0de;border-color:#e0e0de}.network-switch input[role=switch]:checked:before{left:19px;background:#252525}.network-switch input[role=switch]:disabled{cursor:default;opacity:.4}
 .network-section{margin-top:22px}.network-section h3{margin-bottom:8px}.network-panel select{max-width:100%;text-overflow:ellipsis}.network-status{overflow-wrap:anywhere}
@@ -140,7 +146,19 @@ textarea{width:100%;min-height:100px;resize:vertical;font:12px/1.6 ui-monospace,
 #matrix-labels{position:absolute;inset:0;pointer-events:none;z-index:2}#matrix-labels span{position:absolute;transform:translate(-50%,-50%);font:600 11px/18px system-ui;min-width:18px;text-align:center;color:white;background:#233444db;border-radius:10px;box-shadow:0 0 0 1px #fafafa88}
 .stale #matrix-labels{display:none}#matrix-progress{width:100%;height:6px;margin-top:12px}#matrix-status:empty{display:none}
 #vision-recheck-result{white-space:pre-line;font-size:14px}#vision-recheck-image{width:100%;max-height:240px;object-fit:contain;background:#111}@media(max-width:700px){.matrix-fields{grid-template-columns:repeat(2,minmax(0,1fr))}}
+#file-help{max-width:540px;margin:12vh auto;line-height:1.7;font-size:14px;color:#c5c7c8}
+#file-help h2{font-size:20px;color:#fff}
+#file-help a{display:inline-block;margin:12px 0;padding:8px 16px;border-radius:4px;background:#d6dddf;color:#191d1f;text-decoration:none}
+#file-help code{display:block;background:#222426;padding:10px 14px;overflow-wrap:anywhere}
 </style></head><body>
+<section id="file-help" hidden>
+<h2>OpenDLP · 打开图案预览</h2>
+<p>当前打开的是本地 HTML 文件。生成预览需要连接 OpenDLP 服务。</p>
+<a href="http://127.0.0.1:8081/">打开本机模拟预览</a>
+<p>如果无法连接，请在项目根目录运行以下命令，保持终端开启，再点击上方链接。</p>
+<code>python3 src/simulate_control.py</code>
+<p>模拟模式不会驱动硬件。使用实机时，请打开树莓派的控制页面。</p>
+</section>
 <dialog id="history-dialog" aria-labelledby="history-title"><div class="toolbar"><h2 id="history-title">曝光记录</h2><button id="history-close" aria-label="关闭历史详情" title="关闭">×</button></div><p id="history-detail-status" class="hint"></p><img id="history-image" alt="历史曝光图案"><video id="history-video" controls playsinline hidden aria-label="曝光录像"></video><div class="small-actions"><a id="history-image-download" class="download">下载 PNG</a><a id="history-config-download" class="download">下载配置</a><a id="history-video-download" class="download" hidden>下载 MP4</a></div><details><summary>完整配置</summary><pre id="history-config"></pre></details></dialog>
 <dialog id="panel-confirm" aria-labelledby="confirm-title"><form method="dialog"><h2 id="confirm-title">确认操作</h2><p id="confirm-message"></p><div class="actions"><button value="cancel" autofocus>取消</button><button id="confirm-accept" value="accept">确认继续</button></div></form></dialog>
 <div class="page-bar"><div class="brand"><h1>OpenDLP</h1><small id="version-label">v0.5</small></div><nav class="page-nav" aria-label="主导航"><a id="nav-projection" href="#projection" aria-current="page">投影</a><a id="nav-settings" href="#settings">设置</a></nav><div class="task-controls"><span class="badge" id="state" role="status">连接中</span><button id="global-stop" class="stop" disabled>停止任务</button></div></div>
@@ -152,6 +170,7 @@ textarea{width:100%;min-height:100px;resize:vertical;font:12px/1.6 ui-monospace,
 <div class="drawing-tools" aria-label="图案工具">
 <div class="tool-group" role="group" aria-label="工具选项">
 <button data-icon="pattern" data-options="source" aria-label="图案" title="选择图案" aria-expanded="false" aria-controls="options-source">图案</button>
+<button data-icon="library" data-options="library" aria-label="图案库" title="图案库" aria-expanded="false" aria-controls="options-library">图案库</button>
 <button data-icon="upload" id="tool-upload" aria-label="导入图片" title="导入图片">导入</button>
 <button data-icon="camera" id="vision-toggle" aria-label="视觉对位" title="视觉对位 · 拍摄工件" aria-pressed="false" hidden>对位</button>
 <button data-icon="sliders" data-options="transform" aria-label="精确变换" title="精确变换" aria-expanded="false" aria-controls="options-transform">变换</button>
@@ -183,8 +202,20 @@ textarea{width:100%;min-height:100px;resize:vertical;font:12px/1.6 ui-monospace,
 <input id="size-width" type="hidden"><input id="size-height" type="hidden">
 <p id="import-message" class="hint" role="status"></p>
 <section id="tool-options" class="tool-options" aria-label="工具选项" hidden>
-<div id="options-source" hidden><h3>选择图案</h3><div class="pattern-palette" aria-label="预设图案"></div>
-<label for="source">投影图案</label><select id="source"><option value="test">棋盘格＋中心十字</option><option value="matrix">曝光测试矩阵</option><option value="upload">上传图片</option><option value="checkerboard">全幅棋盘格</option><option value="grid">定位网格</option><option value="cross">中心十字</option><option value="stripes">竖向条纹</option><option value="dots">点阵</option><option value="white">全白（大面积曝光）</option><option value="black">全黑</option></select>
+<div id="options-library" hidden>
+<h3>器件图案</h3>
+<div class="pattern-palette device-patterns">
+<button type="button" data-pattern="neural_probe" aria-pressed="false">
+<svg viewBox="0 0 160 90" fill="none" stroke="currentColor" aria-hidden="true" focusable="false">
+<path stroke-width="6" d="M8 9h40M8 18h40M8 27h40M8 36h40M8 45h40M8 54h40M8 63h40M8 72h40M8 81h40"/>
+<path d="M48 9h4l26 28h74M48 18h4l23 21h77M48 27h4l20 14h80M48 36h4l18 7h82M48 45h104M48 54h4l18-7h82M48 63h4l20-14h80M48 72h4l23-21h77M48 81h4l26-28h74"/>
+</svg>
+<span>神经探针 · Neural Probe</span><small>9 通道</small>
+</button>
+</div>
+</div>
+<div id="options-source" hidden><h3>选择图案</h3><div class="pattern-palette" id="test-patterns" aria-label="预设图案"></div>
+<label for="source">投影图案</label><select id="source"><option value="test">棋盘格＋中心十字</option><option value="matrix">曝光测试矩阵</option><option value="upload">上传图片</option><option value="checkerboard">全幅棋盘格</option><option value="grid">定位网格</option><option value="cross">中心十字</option><option value="stripes">竖向条纹</option><option value="dots">点阵</option><option value="white">全白（大面积曝光）</option><option value="black">全黑</option><option id="library-source" value="" hidden disabled>选择标准图案</option></select>
 <label for="file" id="file-label" hidden>上传图片（≤ 8 MB、≤ 1600 万像素、最长边 ≤ 8192）</label><input id="file" type="file" accept=".png,.jpg,.jpeg,.jfif,.bmp,.dib,.tif,.tiff,.webp,.gif,image/png,image/jpeg,image/bmp,image/tiff,image/webp,image/gif" hidden>
 <p class="hint" id="upload-help">支持 PNG / JPEG / BMP / TIFF / WebP / GIF。动画或多页只取第 1 帧／页；HEIC、SVG、PDF 请先转为 PNG。导入新图会重置变换及灰度，并开启“适配”，不改变曝光时间和 PWM。</p>
 <div id="matrix-panel" hidden>
@@ -473,6 +504,7 @@ textarea{width:100%;min-height:100px;resize:vertical;font:12px/1.6 ui-monospace,
 // Local line icons: no font, CDN, or external asset dependency.
 const toolIcons={
     camera:'<path d="M3 6h4l2-3h6l2 3h4v14H3Z"/><circle cx="12" cy="13" r="4"/>',
+    library:'<path d="M4 4v16M8 4v16M12 4v16M16 5l5 14"/>',
     pattern:'<rect x="3" y="3" width="18" height="18" rx="1"/><path d="M9 3v18M15 3v18M3 9h18M3 15h18"/>',
     upload:'<path d="M12 16V3m-4 4 4-4 4 4M4 15v5h16v-5"/>',
     sliders:'<path d="M4 7h7m4 0h5M4 17h3m4 0h9"/><circle cx="13" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
@@ -496,13 +528,24 @@ const toolIcons={
 function initToolIcons(){
     for(const button of document.querySelectorAll('[data-icon]')){
         const shape=toolIcons[button.dataset.icon];if(!shape)continue;
+        const caption=['pattern','library'].includes(button.dataset.icon)?button.textContent:'';
         button.classList.add('icon-button');
         button.dataset.tooltip=button.getAttribute('title')||button.getAttribute('aria-label');
         button.innerHTML=`<svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">${shape}</svg>`;
+        if(caption)button.append(caption);
     }
 }
 initToolIcons();
 const token='__TOKEN__',el=id=>document.getElementById(id),simulation=document.documentElement.dataset.mode==='simulation';
+if(location.protocol==='file:'){
+    const help=el('file-help');
+    document.body.replaceChildren(help);
+    help.hidden=false;
+}else{
+    startControl();
+}
+
+function startControl(){
 const numericFields=['scale','rotation','x','y','threshold','pattern_step','line_width'],flagFields=['fit','flip_x','flip_y','invert','binary'];
 const editFields=['source','file',...numericFields,...flagFields],moveFields=['move-left','move-up','move-down','move-right','nudge-step'];
 let busy=false,connected=false,submitting=false,previewURL=null,revision=0,previewRevision=-1,previewPayload=null,previewMeta=null;
@@ -609,18 +652,17 @@ function syncDrawingTools(locked){
     el('tool-step').value=el('nudge-step').value;
 }
 function openToolOptions(name){
-    for(const section of ['source','transform','tone'])el('options-'+section).hidden=section!==name;
+    for(const section of ['source','library','transform','tone'])el('options-'+section).hidden=section!==name;
     el('tool-options').hidden=!name;
     for(const button of document.querySelectorAll('[data-options]'))button.setAttribute('aria-expanded',String(button.dataset.options===name));
 }
 for(const button of document.querySelectorAll('[data-options]'))button.onclick=()=>openToolOptions(button.getAttribute('aria-expanded')==='true'?null:button.dataset.options);
-const patternIcons={matrix:'▩',test:'▦',upload:'↥',checkerboard:'▦',grid:'▤',cross:'＋',stripes:'▥',dots:'⠿',white:'□',black:'■'};
+const patternIcons={matrix:'▩',test:'▦',checkerboard:'▦',grid:'▤',cross:'＋',stripes:'▥',dots:'⠿',white:'□',black:'■'};
 for(const option of el('source').options){
-    if(option.value==='upload')continue;
+    if(!patternIcons[option.value])continue;
     const button=document.createElement('button'),icon=document.createElement('span'),label=document.createElement('span');
     button.dataset.pattern=option.value;button.setAttribute('aria-pressed','false');icon.className='pattern-icon';icon.setAttribute('aria-hidden','true');icon.textContent=patternIcons[option.value];label.textContent=option.textContent;button.append(icon,label);
-    button.onclick=()=>{if(busy||submitting||settingsPending||gesture)return;el('source').value=option.value;resetPrecisionSize();sourceVisibility();invalidate();};
-    document.querySelector('.pattern-palette').append(button);drawingButtons.push(button);
+    el('test-patterns').append(button);drawingButtons.push(button);
 }
 function drawingAction(action){
     if(busy||submitting||settingsPending)return;
@@ -637,6 +679,17 @@ function drawingAction(action){
     invalidate();
 }
 for(const button of drawingButtons){
+    if(button.dataset.pattern)button.onclick=()=>{
+        if(el('source').disabled)return;
+        const inLibrary=button.closest('#options-library');
+        if(inLibrary)el('library-source').value=button.dataset.pattern;
+        el('source').value=button.dataset.pattern;
+        el('source').dispatchEvent(new Event('change'));
+        if(inLibrary){
+            openToolOptions(null);
+            document.querySelector('[data-options="library"]').focus();
+        }
+    };
     if(button.dataset.action)button.onclick=()=>run(async()=>drawingAction(button.dataset.action));
     if(button.dataset.toggle)button.onclick=()=>{if(busy||submitting||settingsPending)return;const field=el(button.dataset.toggle);field.checked=!field.checked;invalidate();};
 }
@@ -2143,4 +2196,5 @@ function initSettingsCategories(){
 initSettingsCategories();
 initCamera();
 initialize();
+}
 </script></body></html>

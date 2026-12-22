@@ -12,7 +12,8 @@ CANVAS = (2560, 1440)
 MAX_PIXELS = 16000000
 MAX_SIDE = 8192
 UPLOAD_FORMATS = ('PNG', 'JPEG', 'BMP', 'TIFF', 'WEBP', 'GIF')
-PATTERNS = {'test', 'checkerboard', 'grid', 'cross', 'stripes', 'dots', 'white', 'black'}
+PATTERNS = {'test', 'checkerboard', 'grid', 'cross', 'stripes', 'dots', 'white', 'black',
+            'neural_probe'}
 
 
 def pattern():
@@ -71,9 +72,28 @@ def editor_options(payload):
     return result
 
 
+def neural_probe():
+    """Nine isolated contacts with a fan-in to parallel traces, in source pixels."""
+    im = Image.new('L', CANVAS)
+    draw = ImageDraw.Draw(im)
+    for channel in range(-4, 5):
+        pad_y = CANVAS[1] // 2 + channel * 144
+        trace_y = CANVAS[1] // 2 + channel * 32
+        # Keep the shoulders of the outer traces farther out at the neck.
+        neck_x = 1120 + 8 * channel**2
+        draw.rounded_rectangle((128, pad_y-47, 768, pad_y+47), radius=12, fill=255)
+        draw.polygon([(764, pad_y-34), (800, pad_y-5),
+                      (800, pad_y+5), (764, pad_y+34)], fill=255)
+        draw.line([(796, pad_y), (824, pad_y), (neck_x, trace_y),
+                   (CANVAS[0]-129, trace_y)], fill=255, width=11, joint='curve')
+    return im
+
+
 def test_pattern(kind, step=128, width=4):
     if kind == 'test':
         return pattern()
+    if kind == 'neural_probe':
+        return neural_probe()
     im = Image.new('L', CANVAS, 255 if kind == 'white' else 0)
     draw = ImageDraw.Draw(im)
     if kind == 'checkerboard':

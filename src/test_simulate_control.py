@@ -154,6 +154,18 @@ class SimulationTests(unittest.TestCase):
             self.assertEqual(im.getpixel((0, 0)), 0)
             self.assertEqual(im.getpixel((1280, 720)), 255)
 
+    def test_neural_probe_library_preview_matches_simulated_exposure(self):
+        html = self.request('/').decode()
+        library = html.split('<div id="options-library"', 1)[1].split('<div id="options-source"', 1)[0]
+        self.assertIn('data-pattern="neural_probe"', library)
+        self.assertNotIn('<option value="neural_probe"', html)
+        payload = dict(source='neural_probe', editor=dict(scale=60, rotation=-30))
+        self.request('/api/preview', payload)
+        meta = json.loads(self.response_headers['X-Image-Meta'])
+        self.assertEqual(meta['source'], 'neural_probe')
+        payload.update(seconds=1, pwm=20, expected_image_sha256=meta['sha256'])
+        self.assertEqual(self.request('/api/start', payload)['image_meta'], meta)
+
     def test_manual_calibration_http_flow_and_task_lock(self):
         from test_calibration_workflow import observation
         payload = dict(source='calibration', calibration_stage='measure')

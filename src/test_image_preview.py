@@ -4,7 +4,7 @@ import hashlib
 import io
 import unittest
 
-from PIL import Image, features
+from PIL import Image, ImageDraw, features
 from image_preview import CANVAS, PATTERNS, get_image, pattern, render_image, verify_preview
 
 
@@ -102,6 +102,20 @@ class EditorTests(unittest.TestCase):
 
     def test_default_is_legacy_pattern(self):
         self.assertEqual(get_image({}).tobytes(), pattern().tobytes())
+
+    def test_neural_probe_has_nine_isolated_continuous_traces(self):
+        im, meta = render_image({'source': 'neural_probe'})
+        self.assertFalse(meta['clipped'])
+        self.assertEqual(set(im.histogram()[1:255]), {0})
+        # Erasing one connected pad must remove only its matching trace.
+        for channel in range(-4, 5):
+            pad = (200, 720 + channel * 144)
+            tip = (2431, 720 + channel * 32)
+            self.assertEqual(im.getpixel(pad), 255)
+            self.assertEqual(im.getpixel(tip), 255)
+            ImageDraw.floodfill(im, pad, 0)
+            self.assertEqual(im.getpixel(tip), 0)
+        self.assertIsNone(im.getbbox())
 
     def test_scale_and_pixel_offsets(self):
         im, meta = self.render(scale=200, x=7, y=-9)
