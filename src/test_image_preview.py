@@ -3,9 +3,10 @@ import base64
 import hashlib
 import io
 import unittest
+from unittest.mock import patch
 
-from PIL import Image, ImageDraw, features
-from image_preview import CANVAS, PATTERNS, get_image, pattern, render_image, verify_preview
+from PIL import Image, ImageDraw, ImageOps, features
+from image_preview import CANVAS, PATTERNS, decode_upload, get_image, pattern, render_image, verify_preview
 
 
 def encoded(im):
@@ -15,6 +16,84 @@ def encoded(im):
 
 
 class EditorTests(unittest.TestCase):
+    def test_unchanged_pattern_skips_resize_and_rotation_allocations(self):
+        with (patch.object(Image.Image, 'resize', side_effect=AssertionError('unnecessary resize')),
+              patch.object(Image.Image, 'rotate', side_effect=AssertionError('unnecessary rotation'))):
+            image, meta = render_image(dict(source='white'))
+        self.assertEqual(meta['lit_pixels'], CANVAS[0]*CANVAS[1])
+        image.close()
+
+    def test_composition_is_bounded_by_visible_canvas(self):
+        composite = Image.composite
+        sizes = []
+        def tracked(image, background, mask):
+            sizes.append(image.size)
+            self.assertLessEqual(image.width, CANVAS[0])
+            self.assertLessEqual(image.height, CANVAS[1])
+            return composite(image, background, mask)
+        with patch('image_preview.Image.composite', tracked):
+            image, meta = render_image(dict(source='white', editor=dict(width=4000, height=3000, binary=True)))
+        self.assertEqual(meta['transformed_size'], [4000, 3000])
+        self.assertTrue(sizes)
+        self.assertEqual(meta['lit_pixels'], CANVAS[0]*CANVAS[1])
+        image.close()
+
+    def test_opaque_import_does_not_expand_to_rgba_or_copy_for_missing_exif(self):
+        for mode in ('L', 'RGB'):
+            with self.subTest(mode=mode):
+                output = io.BytesIO()
+                Image.new(mode, (32, 24), 80).save(output, 'PNG')
+                convert = Image.Image.convert
+                def tracked(image, mode=None, *args, **kwargs):
+                    self.assertNotEqual(mode, 'RGBA')
+                    return convert(image, mode, *args, **kwargs)
+                with (patch.object(Image.Image, 'convert', tracked),
+                      patch('image_preview.ImageOps.exif_transpose', side_effect=AssertionError('unnecessary copy'))):
+                    gray, alpha, _ = decode_upload(output.getvalue())
+                self.assertEqual(alpha.getextrema(), (255, 255))
+                gray.close()
+                alpha.close()
+
+    def test_tiled_16_bit_conversion_preserves_all_input_values(self):
+        import struct
+        raw = struct.pack('<65536H', *range(65536))
+        with Image.frombytes('I;16', (256, 256), raw) as source:
+            output = io.BytesIO()
+            source.save(output, 'TIFF')
+            expected = source.convert('I').point(lambda v: v/257).convert('L')
+        gray, alpha, _ = decode_upload(output.getvalue())
+        self.assertEqual(gray.tobytes(), expected.tobytes())
+        gray.close()
+        alpha.close()
+        expected.close()
+
+    def test_clipped_composition_matches_full_size_legacy_operations(self):
+        source = Image.new('RGBA', (71, 47))
+        source.putdata([(i % 256, (i*37) % 256, (i*83) % 256, (i*19) % 256) for i in range(71*47)])
+        upload = encoded(source)
+        for angle, threshold, x in ((0, None, 0), (37, 0, -1270), (-90, 128, 1270), (45, 255, 2560)):
+            with self.subTest(angle=angle, threshold=threshold, x=x):
+                editor = dict(rotation=angle, x=x, scale=177, invert=True, flip_x=True, flip_y=True,
+                              binary=threshold is not None, threshold=threshold or 0)
+                actual, meta = render_image(dict(image=upload, editor=editor))
+                gray, alpha = source.convert('L'), source.getchannel('A')
+                gray = ImageOps.invert(gray)
+                layers = []
+                for layer in (gray, alpha):
+                    layer = layer.resize(tuple(meta['resized_size']), Image.Resampling.NEAREST)
+                    layer = ImageOps.flip(ImageOps.mirror(layer))
+                    layers.append(layer.rotate(-angle, resample=Image.Resampling.NEAREST, expand=True, fillcolor=0))
+                gray, alpha = layers
+                expected = Image.composite(gray, Image.new('L', gray.size), alpha)
+                if threshold is not None:
+                    expected = expected.point([255 if v >= threshold else 0 for v in range(256)])
+                    expected = Image.composite(expected, Image.new('L', expected.size), alpha.point([0]+[255]*255))
+                canvas = Image.new('L', CANVAS)
+                canvas.paste(expected, tuple(meta['origin']))
+                self.assertEqual(actual.tobytes(), canvas.tobytes())
+                actual.close()
+                canvas.close()
+
     def test_exact_dimensions_resize_before_rotation_and_preserve_source(self):
         payload = dict(source='upload', image=encoded(Image.new('L', (40, 20), 255)),
                        editor=dict(width=120, height=80, rotation=90, x=17, y=-9))

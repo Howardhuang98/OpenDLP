@@ -12,7 +12,7 @@ from unittest.mock import MagicMock, patch
 from PIL import Image
 
 from camera_session import CameraSession, observation_options
-from camera_process import CameraProcess, check_camera_peak
+from camera_process import CameraProcess, check_camera_peak, resources
 from camera_worker import Camera, thumbnail, manual_controls, worker_peak_kib
 from camera_geometry import board, corrected, fit, locate, rehearsal, rigid, simulated_frame, DESIGN
 from simulate_control import make_server
@@ -22,6 +22,31 @@ SESSION, CAPTURE = '/api/camera/session', '/api/camera/capture'
 
 
 class CameraMemoryTests(unittest.TestCase):
+    def test_resource_errors_identify_each_limit_without_lowering_thresholds(self):
+        for available, temp, warm, fragments in (
+                (159, 45, False, ('159 MiB', '160 MiB')),
+                (111, 45, True, ('111 MiB', '112 MiB')),
+                (200, 75, False, ('75.0°C', '75°C')),
+                (100, 80, False, ('100 MiB', '160 MiB', '80.0°C'))):
+            with self.subTest(available=available, temp=temp, warm=warm):
+                with (patch('camera_process.Path.read_text', side_effect=[
+                        f'MemAvailable: {available*1024} kB\n', str(temp*1000)]),
+                      patch('camera_process.subprocess.check_output') as throttle):
+                    with self.assertRaises(RuntimeError) as error:
+                        resources(warm)
+                    for fragment in fragments:
+                        self.assertIn(fragment, str(error.exception))
+                    if temp < 75:
+                        self.assertNotIn('温度', str(error.exception))
+                    if available >= 160:
+                        self.assertNotIn('内存', str(error.exception))
+                    throttle.assert_not_called()
+        for available, warm in ((160, False), (112, True)):
+            with (patch('camera_process.Path.read_text', side_effect=[
+                    f'MemAvailable: {available*1024} kB\n', '74000']),
+                  patch('camera_process.subprocess.check_output', return_value='throttled=0x0')):
+                self.assertEqual(resources(warm), (available, 74))
+
     def test_worker_uses_current_address_space_peak(self):
         with patch('builtins.open', return_value=io.StringIO(
                 'VmPeak: 600000 kB\nVmHWM:\t 26940 kB\nVmRSS: 23040 kB\n')):
@@ -31,6 +56,7 @@ class CameraMemoryTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, '内存峰值'):
                     worker_peak_kib()
 
+    @unittest.skipIf(sys.platform == 'win32', 'POSIX pipe select is unavailable on Windows')
     def test_rejected_header_unblocks_real_pipe_without_killing_writer(self):
         worker = CameraProcess()
         script = """

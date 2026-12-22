@@ -57,8 +57,16 @@ class FrameRecorder:
                 if report is None:
                     break
                 received = time.monotonic()
-                frame = report['frame'].reduce(2)
-                frame.save(self.folder / f'{len(self.frames):06d}.jpg', 'JPEG', quality=80)
+                original = report.pop('frame')
+                try:
+                    frame = original.reduce(2)
+                    try:
+                        frame.save(self.folder / f'{len(self.frames):06d}.jpg', 'JPEG', quality=80)
+                    finally:
+                        frame.close()
+                finally:
+                    # Release before sleeping or starting another USB capture.
+                    original.close()
                 self.frames.append(received)
                 if self.started is None:
                     self.started = received

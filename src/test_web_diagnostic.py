@@ -30,7 +30,7 @@ class DiagnosticTests(unittest.TestCase):
         self.assertEqual(result['seconds'], 600)
         self.assertEqual(json.loads((self.web.DATA/'job.json').read_text())['frames'], 36000)
 
-    def test_matrix_hardware_endpoint_reserves_group_and_archives_each_cell(self):
+    def test_matrix_hardware_endpoint_reserves_and_archives_pwm_group(self):
         from test_exposure_matrix import options
         payload = options()
         payload['matrix'].update(rows=1, columns=2, first=.1, step=.1)
@@ -48,9 +48,13 @@ class DiagnosticTests(unittest.TestCase):
         state = self.request('/api/status')
         self.assertFalse(state['active'])
         self.assertEqual(state['matrix']['completed'], 2)
-        self.assertEqual(self.popen.call_count, 2)
+        self.assertEqual(self.popen.call_count, 1)
         records = self.web.history.list()['records']
-        self.assertEqual(len(records), 2)
+        self.assertEqual(len(records), 1)
+        config = json.loads((self.web.DATA/'job.json').read_text())
+        self.assertEqual(config['matrix']['group']['cells'], [1,2])
+        self.assertEqual(config['frames'],12)
+        self.assertEqual(Path(config['matrix_progress']), self.web.DATA/'matrix-progress.json')
         for r in records:
             self.assertEqual(self.web.history.get(r['id'])['state'], 'completed')
 
@@ -74,7 +78,7 @@ class DiagnosticTests(unittest.TestCase):
 
     def test_recording_reserves_task_through_save_and_video_requires_token(self):
         self.web.settings.data['defaults'].update(record_before=.2, record_after=.4)
-        self.web.camera.worker.capture = Mock(return_value={'frame': Image.new('L', (1280, 1024), 80)})
+        self.web.camera.worker.capture = Mock(side_effect=lambda *a, **kw: {'frame': Image.new('L', (1280, 1024), 80)})
         self.web.camera.worker.release = Mock()
         child = []
         def spawn(*args, **kwargs):

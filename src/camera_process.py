@@ -19,8 +19,14 @@ def resources(warm=False):
     available = int(next(line for line in Path('/proc/meminfo').read_text().splitlines()
                          if line.startswith('MemAvailable:')).split()[1])//1024
     temp = int(Path('/sys/class/thermal/thermal_zone0/temp').read_text())/1000
-    if temp >= 75 or available < (112 if warm else 160):
-        raise RuntimeError('温度过高或内存余量不足，已暂停采集')
+    required = 112 if warm else 160
+    reasons = []
+    if available < required:
+        reasons.append(f'可用内存 {available} MiB，采集要求至少 {required} MiB')
+    if temp >= 75:
+        reasons.append(f'CPU 温度 {temp:.1f}°C，暂停阈值 75°C')
+    if reasons:
+        raise RuntimeError('；'.join(reasons) + '，已暂停采集')
     flags = subprocess.check_output(['vcgencmd','get_throttled'], timeout=1, text=True)
     if int(flags.partition('=')[2],0) & 15:
         raise RuntimeError('检测到欠压或降频，已暂停采集')

@@ -1,4 +1,4 @@
-"""Bounded, disjoint exposure coupons and a server-owned sequential task."""
+"""Disjoint coupons, concurrent deadlines per PWM, and a server-owned task."""
 import base64
 import hashlib
 import io
@@ -6,6 +6,7 @@ import json
 import secrets
 import subprocess
 import threading
+import time
 
 from PIL import Image, ImageDraw
 from app_settings import MAX_EXPOSURE_SECONDS
@@ -13,6 +14,21 @@ from image_preview import CANVAS, flag, number
 
 
 SHAPES = ('solid', 'ellipse', 'ring', 'cross', 'bars', 'resolution', 'checker', 'dots')
+
+
+def group_schedule(cells):
+    """Stable PWM groups; equal deadlines share a single buffer swap."""
+    groups = {}
+    for cell in cells:
+        groups.setdefault(cell['pwm'], []).append(cell)
+    result = []
+    for pwm, members in groups.items():
+        frames = max(c['frames'] for c in members)
+        result.append(dict(index=len(result)+1, pwm=pwm, frames=frames,
+                           seconds=frames/60, cells=[c['index'] for c in members],
+                           steps=[dict(at_frame=f, off=[c['index'] for c in members if c['frames']==f])
+                                  for f in sorted({c['frames'] for c in members})]))
+    return result
 
 
 def tile(p):
@@ -133,7 +149,8 @@ def build_plan(payload, vision=None, peer=None, *, starting=False, calibration=N
             frames = round(seconds*60)
             cells.append(dict(index=i+1, row=row+1, column=col+1, frames=frames,
                               seconds=frames/60, pwm=pwm))
-    frames = sum(c['frames'] for c in cells)
+    groups = group_schedule(cells)
+    frames = sum(g['frames'] for g in groups)
     if frames > MAX_EXPOSURE_SECONDS * 60:
         raise ValueError(f'矩阵累计曝光不得超过 {MAX_EXPOSURE_SECONDS} 秒，请减少格数或时间')
     labels, size, transformed, origin = layout(p, cells)
@@ -145,7 +162,8 @@ def build_plan(payload, vision=None, peer=None, *, starting=False, calibration=N
     meta = dict(source='matrix', canvas=list(CANVAS), source_size=list(size), transformed_size=list(transformed),
                 origin=list(origin), clipped=False, lit_pixels=lit, lit_percent=round(lit*100/(CANVAS[0]*CANVAS[1]),2),
                 sha256=hashlib.sha256(image.tobytes()).hexdigest())
-    result = dict(schema=2, parameters=p, cells=cells, total_seconds=frames/60,
+    result = dict(schema=3, strategy='simultaneous_by_pwm', parameters=p, cells=cells,
+                  groups=groups, total_seconds=frames/60,
                   labels_sha256=hashlib.sha256(labels.tobytes()).hexdigest())
     if calibration:
         result['pitch'] = [calibration['sx'],calibration['sy']]
@@ -188,13 +206,16 @@ def confirmed_plan(payload, vision=None, peer=None, calibration=None):
 
 
 class MatrixJob:
-    """One process-compatible reservation, separate immutable history per cell."""
+    """One reservation; one history snapshot and bounded child per PWM group."""
     def __init__(self, specification, launch, history, calibration=None, simulation=False):
         self.plan, self.launch, self.history = specification, launch, history
         self.calibration, self.simulation = calibration, simulation
         self.identity = secrets.token_hex(12)
         self.child, self.code, self.error = None, None, ''
         self.current = self.completed = 0
+        self.group = None
+        self.finished_seconds = 0
+        self.cancelled_at = self.final_progress = None
         self.phase = '准备矩阵'
         self.cancel, self.done = threading.Event(), threading.Event()
         self.gate = threading.Lock()
@@ -213,6 +234,8 @@ class MatrixJob:
 
     def terminate(self):
         with self.gate:
+            if self.cancelled_at is None:
+                self.cancelled_at = time.monotonic()
             self.cancel.set()
             if self.child and self.child.poll() is None:
                 self.child.terminate()
@@ -223,41 +246,72 @@ class MatrixJob:
             self.child.kill()
 
     def progress(self):
-        return dict(id=self.identity, current=self.current, completed=self.completed,
+        with self.gate:
+            return self._progress()
+
+    def _progress(self):
+        if self.final_progress is not None:
+            return self.final_progress
+        report = {}
+        tick = self.cancelled_at if self.cancelled_at is not None else time.monotonic()
+        child, group = self.child, self.group
+        if child and group and not self.done.is_set():
+            if self.simulation and hasattr(child, 'started'):
+                elapsed = max(0, tick-child.started-child.prepare)
+                report = dict(started_at=child.started+child.prepare,
+                              completed=[c['index'] for c in self.plan['cells']
+                                         if c['index'] in group['cells'] and c['seconds']<=elapsed])
+            elif callable(getattr(child, 'matrix_status', None)):
+                report = child.matrix_status()
+        partial = set(report.get('completed', [])) & set(group['cells'] if group else [])
+        elapsed = (min(group['seconds'], max(0, tick-report['started_at']))
+                   if group and report.get('started_at') is not None else 0)
+        return dict(id=self.identity, current=self.current, completed=self.completed+len(partial),
+                    group=group['index'] if group else 0, groups=len(self.plan['groups']),
+                    remaining_seconds=max(0, self.plan['total_seconds']-self.finished_seconds-elapsed),
                     total=len(self.plan['cells']), plan=self.plan,
                     stopped=self.cancel.is_set(), error=self.error)
 
     def run(self):
+        labels = image = None
         try:
             labels = layout(self.plan['parameters'], self.plan['cells'])[0]
             if hashlib.sha256(labels.tobytes()).hexdigest() != self.plan['labels_sha256']:
                 raise RuntimeError('矩阵像素与预览不一致，已停止')
-            for cell in self.plan['cells']:
+            for group in self.plan['groups']:
                 if self.cancel.is_set():
                     break
-                image = cell_image(cell, labels)
+                with self.gate:
+                    self.child = None
+                    self.group = group
+                image = labels.point([255 if i in group['cells'] else 0 for i in range(256)])
                 meta = dict(source='matrix', canvas=list(CANVAS), sha256=hashlib.sha256(image.tobytes()).hexdigest())
-                job = dict(seconds=cell['seconds'], frames=cell['frames'], pwm=cell['pwm'],
+                job = dict(seconds=group['seconds'], frames=group['frames'], pwm=group['pwm'],
                            image_meta=meta, calibration=self.calibration,
-                           matrix=dict(id=self.identity, cell=cell, plan=self.plan))
+                           matrix=dict(id=self.identity, group=group, plan=self.plan))
                 with self.gate:
                     if self.cancel.is_set():
                         break
                     self.history.begin(image, job, simulation=self.simulation)
-                    self.current = cell['index']
-                    self.phase = f'矩阵 {self.current}/{len(self.plan["cells"])} · {cell["seconds"]:g} 秒 · PWM {cell["pwm"]}'
+                    self.current = group['index']
+                    self.phase = f'矩阵组 {self.current}/{len(self.plan["groups"])} · PWM {group["pwm"]}'
                     self.child = self.launch(image, job)
+                image.close()
                 try:
-                    code = self.child.wait(timeout=cell['seconds']+65)
+                    code = self.child.wait(timeout=group['seconds']+65)
                 except subprocess.TimeoutExpired as exc:
                     raise RuntimeError('矩阵曝光进程超时') from exc
                 if self.cancel.is_set():
                     self.history.finish('stopped')
                     break
                 if code:
-                    raise RuntimeError(f'第 {self.current} 格曝光失败：进程退出 {code}')
-                self.history.finish('completed')
-                self.completed += 1
+                    report = self.child.matrix_status() if callable(getattr(self.child, 'matrix_status', None)) else {}
+                    raise RuntimeError(report.get('error') or f'第 {self.current} 组曝光失败：进程退出 {code}')
+                with self.gate:
+                    self.history.finish('completed')
+                    self.child = None
+                    self.completed += len(group['cells'])
+                    self.finished_seconds += group['seconds']
         except Exception as exc:
             self.error = str(exc)
         finally:
@@ -273,6 +327,11 @@ class MatrixJob:
                     self.history.finish('failed' if self.error else 'stopped', self.error)
             except Exception as exc:
                 self.error = self.error or str(exc)
+            if image is not None:
+                image.close()
+            if labels is not None:
+                labels.close()
             self.code = 1 if self.error else -15 if self.cancel.is_set() else 0
             self.phase = '矩阵失败' if self.error else '矩阵已停止' if self.cancel.is_set() else '矩阵已完成'
+            self.final_progress = self.progress()
             self.done.set()

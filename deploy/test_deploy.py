@@ -40,6 +40,7 @@ class PackageTests(unittest.TestCase):
                 self.assertFalse(any(Path(n).name.startswith('test_') for n in z.namelist()))
                 for required in ('deploy/wise_deploy.py', 'deploy/package.py', 'deploy/stage.py',
                                  'deploy/prepare_release.py', 'src/check_startup.py',
+                                 'src/matrix_projection.py', 'src/exposure_matrix.py',
                                  'src/network/uninstall-hotspot.sh', 'LICENSE'):
                     self.assertIn(required, z.namelist())
                 self.assertFalse(any('control_data' in n or 'simulation_data' in n or '__pycache__' in n for n in z.namelist()))

@@ -156,23 +156,83 @@ def decode_upload(raw):
                 notes.append('仅导入第 1 帧／页，不播放动画或逐页曝光。')
             source.seek(0)
             source.load()
-            source = ImageOps.exif_transpose(source)
+            # exif_transpose also copies images with no orientation change.
+            if source.getexif().get(274) in (2, 3, 4, 5, 6, 7, 8):
+                oriented = ImageOps.exif_transpose(source)
+                source.close()
+                source = oriented
             if mode.startswith('I;16') or (mode == 'I' and image_format == 'PNG'):
                 # Fixed unsigned 16-bit range, not per-image contrast stretching.
-                source = source.convert('I').point(lambda v: v / 257).convert('L')
+                # Convert in strips: two full 32-bit intermediates would each
+                # occupy 64 MB at the upload limit. Preserve Pillow's rounding.
+                gray = Image.new('L', source.size)
+                try:
+                    for top in range(0, source.height, 128):
+                        with source.crop((0, top, source.width, min(top+128, source.height))) as strip:
+                            with strip.convert('I') as integers:
+                                with integers.point(lambda v: v / 257) as scaled:
+                                    with scaled.convert('L') as converted:
+                                        gray.paste(converted, (0, top))
+                except Exception:
+                    gray.close()
+                    raise
+                source.close()
+                source = gray
                 notes.append('16 位灰度按 0–65535 线性映射到 0–255；不自动拉伸对比度。')
             elif mode in ('I', 'F'):
                 raise ValueError('暂不支持有符号整数／浮点图像，请先明确灰度范围并转换为 8 位或无符号 16 位 PNG／TIFF')
             if mode == 'CMYK':
                 notes.append('CMYK 已转为 RGB 后取灰度；未进行 ICC 色彩管理。')
-            source = source.convert('RGBA')
-            return source.convert('L'), source.getchannel('A'), dict(format=image_format, mode=mode, notes=notes)
+            try:
+                if source.mode == 'CMYK':
+                    # Preserve the legacy RGB-rounding path for CMYK imports.
+                    converted = source.convert('RGB')
+                    source.close()
+                    source = converted
+                # Palette/tRNS transparency still needs RGBA expansion. Opaque
+                # RGB/L files do not need a four-byte-per-pixel intermediary.
+                if 'transparency' in source.info or source.mode in ('P', 'PA', 'RGBa', 'La'):
+                    converted = source.convert('RGBA')
+                    source.close()
+                    source = converted
+                alpha = source.getchannel('A') if 'A' in source.getbands() else Image.new('L', source.size, 255)
+                try:
+                    gray = source.convert('L')
+                except Exception:
+                    alpha.close()
+                    raise
+                return gray, alpha, dict(format=image_format, mode=mode, notes=notes)
+            finally:
+                source.close()
     except UnidentifiedImageError as exc:
         raise ValueError('无法识别图片或当前解码器不支持：支持 PNG、JPEG、BMP、TIFF、WebP、GIF；HEIC／SVG／PDF 请先转换为 PNG') from exc
     except Image.DecompressionBombError as exc:
         raise ValueError('图片像素过多，请先缩小到 1600 万像素以内') from exc
     except (OSError, SyntaxError) as exc:
         raise ValueError('图片损坏、压缩方式不支持或解码器缺失，请重新导出为 PNG 后导入') from exc
+
+
+def transform_layer(layer, size, options):
+    """Consume a private layer, releasing each superseded pixel buffer."""
+    try:
+        operations = []
+        if layer.size != size:
+            operations.append(lambda image: image.resize(size, Image.Resampling.NEAREST))
+        if options['flip_x']:
+            operations.append(ImageOps.mirror)
+        if options['flip_y']:
+            operations.append(ImageOps.flip)
+        if options['rotation']:
+            operations.append(lambda image: image.rotate(-options['rotation'], resample=Image.Resampling.NEAREST,
+                                                         expand=True, fillcolor=0))
+        for operation in operations:
+            replacement = operation(layer)
+            layer.close()
+            layer = replacement
+        return layer
+    except Exception:
+        layer.close()
+        raise
 
 
 def render_image(payload):
@@ -200,6 +260,7 @@ def render_image(payload):
         if len(raw) > 8000000:
             raise ValueError('图片文件不得超过 8 MB')
         im, alpha, import_info = decode_upload(raw)
+        del raw
     else:
         im = test_pattern(kind, options['pattern_step'], options['line_width'])
         alpha = Image.new('L', im.size, 255)
@@ -216,31 +277,55 @@ def render_image(payload):
         check_size((math.ceil(abs(size[0]*math.cos(radians)) + abs(size[1]*math.sin(radians))) + 2,
                     math.ceil(abs(size[1]*math.cos(radians)) + abs(size[0]*math.sin(radians))) + 2))
     if options['invert']:
-        im = ImageOps.invert(im)
-    layers = []
-    for layer in (im, alpha):
-        layer = layer.resize(size, Image.Resampling.NEAREST)
-        if options['flip_x']:
-            layer = ImageOps.mirror(layer)
-        if options['flip_y']:
-            layer = ImageOps.flip(layer)
-        # UI uses clockwise-positive angles; Pillow uses counterclockwise.
-        layer = layer.rotate(-options['rotation'], resample=Image.Resampling.NEAREST,
-                             expand=True, fillcolor=0)
-        layers.append(layer)
-    im, alpha = layers
-    im = Image.composite(im, Image.new('L', im.size), alpha)
-    if options['binary']:
-        im = im.point([255 if v >= options['threshold'] else 0 for v in range(256)])
-        # Transparent regions and rotation padding must stay black even at T=0.
-        im = Image.composite(im, Image.new('L', im.size), alpha.point([0]+[255]*255))
+        inverted = ImageOps.invert(im)
+        im.close()
+        im = inverted
+    try:
+        im = transform_layer(im, size, options)
+        alpha = transform_layer(alpha, size, options)
+    except Exception:
+        im.close()
+        alpha.close()
+        raise
+    transformed_size = im.size
     x = (CANVAS[0]-im.width)//2 + options['x']
     y = (CANVAS[1]-im.height)//2 + options['y']
     clipped = x < 0 or y < 0 or x+im.width > CANVAS[0] or y+im.height > CANVAS[1]
     canvas = Image.new('L', CANVAS)
-    canvas.paste(im, (x, y))
+    try:
+        # Only compose pixels that can reach the DLP. Preserve the full
+        # transformed extent in metadata; clipping never rescales the artwork.
+        left, top = max(0, -x), max(0, -y)
+        right, bottom = min(im.width, CANVAS[0]-x), min(im.height, CANVAS[1]-y)
+        if left < right and top < bottom:
+            box = (left, top, right, bottom)
+            cropped = im.crop(box)
+            im.close()
+            im = cropped
+            cropped = alpha.crop(box)
+            alpha.close()
+            alpha = cropped
+            with Image.new('L', im.size) as black:
+                composed = Image.composite(im, black, alpha)
+            im.close()
+            im = composed
+            if options['binary']:
+                binary = im.point([255 if v >= options['threshold'] else 0 for v in range(256)])
+                im.close()
+                im = binary
+                # Transparent pixels and rotation padding stay black at T=0.
+                with alpha.point([0]+[255]*255) as mask:
+                    canvas.paste(im, (x+left, y+top), mask)
+            else:
+                canvas.paste(im, (x+left, y+top))
+    except Exception:
+        canvas.close()
+        raise
+    finally:
+        im.close()
+        alpha.close()
     histogram = canvas.histogram()
-    meta = dict(source=kind, source_size=list(source_size), resized_size=list(size), transformed_size=list(im.size),
+    meta = dict(source=kind, source_size=list(source_size), resized_size=list(size), transformed_size=list(transformed_size),
                 canvas=list(CANVAS), origin=[x, y], clipped=clipped, editor=options,
                 lit_pixels=CANVAS[0]*CANVAS[1]-histogram[0],
                 lit_percent=round(100*(CANVAS[0]*CANVAS[1]-histogram[0])/(CANVAS[0]*CANVAS[1]), 2),

@@ -46,9 +46,42 @@ def main():
         dmd = DLPC1438(bus, spi)
         dmd.configure_external_print(LED_PWM=job['pwm'])
         dmd.switch_mode(Mode.EXTERNALPRINT)
+        if 'matrix' in job:
+            from exposure_matrix import layout
+            from matrix_projection import project_group
+            matrix = job['matrix']
+            plan = matrix['plan']
+            state = dict(id=matrix['id'], group=matrix['group']['index'])
+            def report(update):
+                state.update(update)
+                path = Path(job['matrix_progress'])
+                temporary = path.with_suffix('.tmp')
+                temporary.write_text(json.dumps(state), encoding='utf-8')
+                temporary.replace(path)
+            try:
+                with layout(plan['parameters'], plan['cells'])[0] as labels:
+                    # Includes preflight uploads as well as the finite exposure.
+                    signal.alarm(int(job['seconds'])+45)
+                    project_group(dmd, labels, matrix['group'],
+                                  lambda: bool(GPIO.input(dmd.PRINT_ACTIVE)), report)
+            except Exception as exc:
+                # Turn off light before filesystem reporting, which may block.
+                try:
+                    dmd.stop_exposure()
+                finally:
+                    report(dict(phase='failed', error=str(exc)))
+                raise
+            return
         with Image.open(job['image']) as image:
-            pixels = np.asarray(image.convert('L'), dtype=np.uint8).T.copy()
+            try:
+                with image.convert('L') as gray:
+                    pixels = np.asarray(gray, dtype=np.uint8).T.copy()
+            finally:
+                image.close()
         dmd.send_pixeldata_to_buffer(pixels, 0, 0)
+        # The FPGA owns its uploaded copy. Do not retain the host image for
+        # up to 600 seconds alongside the recording camera.
+        del pixels
         dmd.swap_buffer()
         signal.alarm(0)
         signal.alarm(int(job['seconds']) + 15)

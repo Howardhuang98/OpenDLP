@@ -32,6 +32,35 @@ class Camera:
 
 
 class RecordingSettingsTests(unittest.TestCase):
+    def test_frames_are_released_before_next_capture_and_on_save_failure(self):
+        for fail in (False, True):
+            with self.subTest(fail=fail), tempfile.TemporaryDirectory() as folder:
+                camera = Camera()
+                recorder = FrameRecorder(camera, folder, None, 10)
+                recorder.interval = 0
+                frames = []
+                def capture(request, guard):
+                    if frames:
+                        with self.assertRaises(ValueError):
+                            frames[-1].getpixel((0, 0))
+                        recorder.stop_event.set()
+                    frame = Image.new('L', (1280, 1024), 80)
+                    frames.append(frame)
+                    return dict(frame=frame)
+                camera.capture = capture
+                if fail:
+                    with patch.object(Image.Image, 'save', side_effect=OSError('disk full')):
+                        recorder.run()
+                    self.assertIn('disk full', recorder.error)
+                else:
+                    recorder.run()
+                    self.assertEqual(len(recorder.frames), 2)
+                    self.assertFalse(recorder.error)
+                for frame in frames:
+                    with self.assertRaises(ValueError):
+                        frame.getpixel((0, 0))
+                self.assertTrue(camera.released)
+
     def test_long_recording_covers_full_window_within_frame_budget(self):
         for window in (200, 10 + 30 + 600 + 65):
             recorder = FrameRecorder(Camera(), '.', None, window)

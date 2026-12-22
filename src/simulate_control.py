@@ -177,7 +177,7 @@ class Simulation:
             self.history, self.calibration, simulation=True)
         self.kind, self.duration, self.started = 'matrix', specification['total_seconds'], self.clock()
         self.hardware, self.image_meta = None, None
-        self.log = '[模拟] 矩阵按行逐格执行，图案与配置逐格归档。'
+        self.log = '[模拟] 同 PWM 同时点亮，按时关闭；不同 PWM 分组执行并归档。'
         self.recording.start()
         return self.status()
 

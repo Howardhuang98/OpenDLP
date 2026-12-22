@@ -1511,7 +1511,7 @@ function renderMatrixPlan(plan){
     table.style.gridTemplateColumns='repeat('+p.columns+',minmax(0,1fr))';
     const length=(x,i)=>Number((x*matrixPitch[i]).toFixed(6));
     const unit=matrixCalibrated?'mm':'px';
-    mf('summary').textContent=plan.cells.length+' 格 · 累计 '+Number(plan.total_seconds.toFixed(3))+' s · 单格 '+length(p.width,0)+' × '+length(p.height,1)+' '+unit+
+    mf('summary').textContent=plan.cells.length+' 格 · '+plan.groups.length+' 组 · 曝光 '+Number(plan.total_seconds.toFixed(3))+' s · 单格 '+length(p.width,0)+' × '+length(p.height,1)+' '+unit+
         (!['solid','ellipse'].includes(p.shape)?' · 线宽或点径 X '+length(p.line_x,0)+' / Y '+length(p.line_y,1)+' '+unit:'');
     for(const c of plan.cells){
         const x=(c.column-(p.columns+1)/2)*(p.width+p.gap)*(p.flip_x?-1:1);
@@ -1529,7 +1529,8 @@ function renderMatrixStatus(s){
     mf('progress').hidden=mf('status').hidden=!m;
     if(m){
         mf('progress').max=m.total;mf('progress').value=m.completed;
-        mf('status').textContent=s.phase+' · 已完成 '+m.completed+'/'+m.total+(m.error?' · '+m.error:'');
+        mf('status').textContent=s.phase+' · 已完成 '+m.completed+'/'+m.total+
+            (s.active&&Number.isFinite(m.remaining_seconds)?' · 剩余曝光 '+Math.ceil(m.remaining_seconds)+' s':'')+(m.error?' · '+m.error:'');
     }
 }
 for(const k of matrixFields)mf(k).addEventListener('input',()=>{
@@ -1541,7 +1542,7 @@ async function startMatrix(){
     const shown=previewMeta.plan,photo=visionPhoto,rev=revision;
     if(!shown||visionBlocked||el('start').disabled)return;
     const powers=shown.cells.map(c=>c.pwm);
-    const msg=(simulation?'模拟':'执行')+shown.cells.length+' 格矩阵曝光，累计 '+Number(shown.total_seconds.toFixed(3))+' 秒，PWM '+Math.min(...powers)+'–'+Math.max(...powers)+'。'+
+    const msg=(simulation?'模拟':'执行')+shown.cells.length+' 格矩阵曝光，同 PWM 同时点亮、到时关闭，分组曝光共 '+Number(shown.total_seconds.toFixed(3))+' 秒（不含准备），PWM '+Math.min(...powers)+'–'+Math.max(...powers)+'。'+
         (previewMeta.vision_warning||'')+'请核对格号和位置，确认遮光与防护。关闭网页不会停止整组任务。';
     if(!await askConfirmation(msg))return;
     if(revision!==rev||!fresh()||previewMeta.plan!==shown||visionPhoto!==photo||visionBlocked||!el('covered').checked||el('start').disabled||busy||submitting||!connected||rendering||document.hidden)return;

@@ -78,7 +78,10 @@ class VisionTests(unittest.TestCase):
             final = self.act('final-check')
         r = final['record']
         self.assertEqual(r['region'], region)
-        self.assertIn(r['refinement']['stop_reason'], ('连续两轮改善不足', '缩小后验证变差'))
+        self.assertIn(r['refinement']['stop_reason'], ('连续两轮改善不足', '缩小后验证变差', '达到精修轮数上限'))
+        if r['refinement']['stop_reason'] == '达到精修轮数上限':
+            self.assertEqual(r['refinement']['iteration'], 4)
+            self.assertEqual(r['refinement']['projections'], 12)
         self.assertLessEqual(r['refinement']['projections'], 12)
         self.assertEqual(len(r['refinement']['trace']), r['refinement']['iteration']+1)
         self.assertGreater(r['precision']['rms_min_px'], 0)

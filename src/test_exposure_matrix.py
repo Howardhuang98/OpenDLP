@@ -34,7 +34,7 @@ class MatrixTests(unittest.TestCase):
         preview = preview_plan(self.spec(first=.11, step=.07))
         shown = Image.open(io.BytesIO(base64.b64decode(preview['png'])))
         self.assertIsNone(ImageChops.difference(union, shown).getbbox())
-        self.assertEqual(p['total_seconds'], sum(c['frames'] for c in p['cells'])/60)
+        self.assertEqual(p['total_seconds'], max(c['frames'] for c in p['cells'])/60)
 
     def test_rotated_targets_remain_disjoint_and_match_preview(self):
         hashes = set()
@@ -96,13 +96,14 @@ class MatrixTests(unittest.TestCase):
         self.assertEqual(cell['cells'][0]['frames'], 36000)
         with self.assertRaises(ValueError):
             plan(self.spec(**single, custom=[dict(seconds=600.001,pwm=100)]))
-        self.assertEqual(plan(self.spec(mode='dual', first=100, step=0))['total_seconds'], 600)
+        self.assertEqual(plan(self.spec(mode='dual', first=100, step=0))['total_seconds'], 100)
+        self.assertEqual(plan(self.spec(mode='dual', first=300, step=0, pwm_step=100))['total_seconds'], 600)
         with self.assertRaisesRegex(ValueError, '累计曝光不得超过 600 秒'):
-            plan(self.spec(rows=1, columns=2, first=300, step=1/60))
+            plan(self.spec(rows=1, columns=2, mode='power', first=300+1/60, pwm_step=100))
 
     def test_bad_inputs_bounds_budget_and_explicit_confirmation(self):
         for changes in ({'rows':5}, {'rows':True}, {'width':1}, {'gap':0}, {'first':float('nan')},
-                        {'pwm':.5}, {'step':-1}, {'x':2500}, {'height':900}, {'first':100}):
+                        {'pwm':.5}, {'step':-1}, {'x':2500}, {'height':900}, {'first':600}):
             with self.subTest(changes=changes), self.assertRaises(ValueError):
                 plan(self.spec(**changes))
         p = self.spec()
@@ -121,17 +122,45 @@ class MatrixTests(unittest.TestCase):
         job.start()
         return job, history
 
-    def test_complete_archives_every_cell_under_one_batch(self):
+    def test_complete_archives_group_with_all_cell_parameters(self):
         job, history = self.run_job(lambda image, config: SimulatedProjection(0, 0, 0))
         self.assertEqual(job.wait(5), 0)
         self.assertEqual(job.completed, 6)
         records = history.list()['records']
-        self.assertEqual(len(records), 6)
+        self.assertEqual(len(records), 1)
         for r in records:
             detail = history.get(r['id'])
             self.assertEqual(detail['state'], 'completed')
             self.assertEqual(detail['config']['matrix']['id'], job.identity)
             self.assertEqual(detail['config']['pwm'], 100)
+            self.assertEqual(detail['config']['matrix']['group']['cells'], [1,2,3,4,5,6])
+            self.assertEqual(len(detail['config']['matrix']['plan']['cells']), 6)
+
+    def test_group_schedule_repeated_unsorted_deadlines_and_pwm(self):
+        custom = [dict(seconds=s,pwm=p) for s,p in [(8,100),(4,200),(2,100),(4,100),(4,100),(6,200)]]
+        p = plan(self.spec(mode='custom',custom=custom))
+        self.assertEqual(p['schema'], 3)
+        self.assertEqual(p['total_seconds'], 14)
+        self.assertEqual(p['groups'][0]['cells'], [1,3,4,5])
+        self.assertEqual(p['groups'][0]['steps'], [dict(at_frame=120,off=[3]),
+                         dict(at_frame=240,off=[4,5]),dict(at_frame=480,off=[1])])
+        launch = Mock(side_effect=lambda *_: SimulatedProjection(0,0,0))
+        job, history = self.run_job(launch,mode='custom',custom=custom)
+        self.assertEqual(job.wait(5),0)
+        self.assertEqual(launch.call_count,2)
+        self.assertEqual(job.completed,6)
+        self.assertEqual(len(history.list()['records']),2)
+        self.assertEqual(job.progress()['remaining_seconds'],0)
+
+    def test_simulated_progress_counts_deadlines_not_group_start(self):
+        import time
+        job = MatrixJob(plan(self.spec(first=2,step=2)),Mock(),Mock(),simulation=True)
+        job.group = job.plan['groups'][0]
+        job.child = SimulatedProjection(12,0,0)
+        job.child.started = time.monotonic()-5
+        status = job.progress()
+        self.assertEqual(status['completed'],2)
+        self.assertAlmostEqual(status['remaining_seconds'],7,delta=.05)
 
     def test_failure_stops_before_next_cell(self):
         launch = Mock(side_effect=OSError('fake hardware failed'))
@@ -139,6 +168,18 @@ class MatrixTests(unittest.TestCase):
         self.assertEqual(job.wait(5), 1)
         self.assertEqual(launch.call_count, 1)
         self.assertEqual(history.list()['records'][0]['state'], 'failed')
+
+    def test_worker_failure_keeps_reason_and_cancels_next_pwm_group(self):
+        child = Mock(spec=['wait','poll','matrix_status'])
+        child.wait.return_value = child.poll.return_value = 1
+        child.matrix_status.return_value = dict(completed=[1],error='矩阵传图赶不上截止时间')
+        launch = Mock(return_value=child)
+        job, history = self.run_job(launch,mode='dual',pwm_step=100)
+        self.assertEqual(job.wait(5),1)
+        self.assertEqual(launch.call_count,1)
+        self.assertEqual(job.progress()['completed'],1)
+        self.assertIn('赶不上',job.error)
+        self.assertEqual(history.list()['records'][0]['state'],'failed')
 
     def test_stop_current_cell_no_later_projection(self):
         launched = threading.Event()

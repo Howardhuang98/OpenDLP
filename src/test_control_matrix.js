@@ -47,6 +47,21 @@ test('matrix is locked while another task is active and recovers progress from s
     assert.equal(el('matrix-progress').value,2);
     assert.equal(el('matrix-progress').max,6);
     assert.match(el('matrix-status').textContent,/2\/6/);
+    c.renderMatrixStatus({active:true,phase:'矩阵组 1/2',matrix:{completed:3,total:6,remaining_seconds:6.1}});
+    assert.match(el('matrix-status').textContent,/剩余曝光 7 s/);
+});
+test('matrix preview shows grouped time and confirmation explains simultaneous exposure',async()=>{
+    const {c,el}=setup();
+    const node=()=>({style:{},append(){}});
+    c.document.createElement=node;
+    for(const id of ['matrix-labels','matrix-table'])Object.assign(el(id),node());
+    const plan={cells:[{index:1,row:1,column:1,seconds:8,pwm:100}],groups:[{pwm:100}],total_seconds:8,
+        parameters:{rows:1,columns:1,width:160,height:160,gap:40,gap_y:40,x:0,y:0,rotation:0,shape:'solid'}};
+    c.renderMatrixPlan(plan);
+    assert.match(el('matrix-summary').textContent,/1 组 · 曝光 8 s/);
+    let message='';c.askConfirmation=async text=>{message=text;return false;};
+    await c.startMatrix();
+    assert.match(message,/同 PWM 同时点亮、到时关闭/);
 });
 test('matrix follows axis pitches, precision resize and manual cells',()=>{
     const {c,el}=setup();

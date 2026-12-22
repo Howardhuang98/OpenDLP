@@ -207,9 +207,21 @@ def launch_matrix(specification):
     output = logfile
     def spawn(image, job):
         image.save(DATA/'pattern.png')
-        (DATA/'job.json').write_text(json.dumps(dict(job, image=str(DATA/'pattern.png'))))
-        return subprocess.Popen([sys.executable, '-u', str(ROOT/'exposure_worker.py'), str(DATA/'job.json')],
-                                stdout=output, stderr=subprocess.STDOUT, cwd=ROOT)
+        progress_path = DATA/'matrix-progress.json'
+        expected = dict(id=job['matrix']['id'], group=job['matrix']['group']['index'])
+        progress_path.write_text(json.dumps(dict(expected, completed=[])), encoding='utf-8')
+        (DATA/'job.json').write_text(json.dumps(dict(job, image=str(DATA/'pattern.png'),
+                                                   matrix_progress=str(progress_path))))
+        child = subprocess.Popen([sys.executable, '-u', str(ROOT/'exposure_worker.py'), str(DATA/'job.json')],
+                                 stdout=output, stderr=subprocess.STDOUT, cwd=ROOT)
+        def read_progress():
+            try:
+                value = json.loads(progress_path.read_text(encoding='utf-8'))
+                return value if isinstance(value, dict) and all(value.get(k)==v for k,v in expected.items()) else {}
+            except (OSError, ValueError):
+                return {}
+        child.matrix_status = read_progress
+        return child
     process = MatrixJob(specification, spawn, get_history(), settings.public()['calibration'])
     task_kind, diagnostic, started, stopped = 'matrix', None, time.monotonic(), False
     duration = specification['total_seconds']
