@@ -17,7 +17,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from PIL import Image
-from image_preview import get_image, pattern, render_image, verify_preview
+from image_preview import render_image, verify_preview
 from app_settings import MAX_EXPOSURE_SECONDS, Settings
 from network_settings import SavedWifi
 from network_preferences import NetworkPreferences
